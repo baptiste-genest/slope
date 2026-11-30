@@ -651,8 +651,14 @@ void DeckLoader::buildImpl(SlideManager& show) {
     bool template_built = false;
 
     bool first = true;
+    // set by "- bonus", the frames after it are left out of the slide counter
+    bool bonus = false;
     std::vector<int> frame_starts;
     for (const auto& frame : source["slides"]) {
+        if (frame.is_string() && frame == "bonus") {
+            bonus = true;
+            continue;
+        }
         const json* items = nullptr;
         bool same_title = false;
         bool no_template = false;
@@ -669,11 +675,13 @@ void DeckLoader::buildImpl(SlideManager& show) {
             }
         } else
             throw std::runtime_error("each element of \"slides\" must be \"- frame:\" "
-                                     "followed by a list of items");
+                                     "followed by a list of items, or \"- bonus\"");
         if (!first)
             show << (same_title ? newFrameSameTitle : newFrame);
         first = false;
         frame_starts.push_back(std::max(0, show.getNumberSlides() - 1));
+        if (bonus)
+            show.startBonusSlides(frame_starts.back());
         step_primitives.clear();
         if (tmpl && !no_template) {
             if (!template_built) {

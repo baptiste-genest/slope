@@ -4,11 +4,15 @@
 #include <set>
 #include <cmath>
 
-void slope::HUD::initialize(int n_slides, const std::function<std::string(int)>& get_title) {
+void slope::HUD::initialize(int n_slides, const std::function<std::string(int)>& get_title, int bonus_start) {
     slide_numbers.resize(n_slides);
     std::set<std::string> done;
 
     for (int i = 0; i < n_slides; i++) {
+        if (bonus_start >= 0 && i >= bonus_start) {
+            slide_numbers[i] = -1;
+            continue;
+        }
         done.insert(get_title(i));
         slide_numbers[i] = int(done.size()) - 1;
     }
@@ -22,6 +26,8 @@ void slope::HUD::initialize(int n_slides, const std::function<std::string(int)>&
 }
 
 void slope::HUD::drawSlideNumber(size_t current_slide) const {
+    if (current_slide >= slide_numbers.size() || slide_numbers[current_slide] < 0)
+        return;
     const auto& DSN = slide_number_display[slide_numbers[current_slide]];
     DSN.first->play(TimeObject(), DSN.second);
 }

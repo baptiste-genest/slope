@@ -168,6 +168,9 @@ using PolyscopePrimitivePtr = std::shared_ptr<PolyscopePrimitive>;
  *   - frame:
  *       - ...
  *     skip: true                         # skips all slides in frame
+ *   - bonus                              # the frames after it are left out
+ *   - frame:                             # of the slide counter
+ *       - ...
  *
  * A "template:" list next to "slides:" is added to the first step of every frame, behind its own items.
  * It is built once and the same primitives are reused, so a footer or a logo stays in place

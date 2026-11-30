@@ -18,8 +18,9 @@ class HUD {
 
 public:
     // Prepares the slide numbers for a deck of n_slides slides.
-    void initialize(int n_slides, const std::function<std::string(int)>& get_title);
-    // Draws the number of the current slide in the bottom right corner.
+    // The slides from bonus_start on are not counted and show no number, -1 means none.
+    void initialize(int n_slides, const std::function<std::string(int)>& get_title, int bonus_start = -1);
+    // Draws the number of the current slide in the bottom right corner, unless it is a bonus slide.
     void drawSlideNumber(size_t current_slide) const;
     // Draws the progress of a pause, given the elapsed time and the total duration in seconds.
     void drawPauseIndicator(float elapsed, float duration) const;

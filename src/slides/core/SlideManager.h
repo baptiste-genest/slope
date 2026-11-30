@@ -63,6 +63,9 @@ protected:
     // Updaters can test t.afterKeyframe("label") and not slide numbers, which change when slides are reordered.
     std::map<std::string, int> keyframes;
 
+    // First bonus slide, or -1. Bonus slides are left out of the slide counter.
+    int bonus_start = -1;
+
 public:
     // Places a primitive with no placement at the center of the screen.
     PlacementTemplate templater = [](SlideManager& show, ScreenPrimitivePtr ptr) {
@@ -122,6 +125,14 @@ public:
     const std::map<std::string, int>& getKeyframes() const { return keyframes; }
     void clearKeyframes() { keyframes.clear(); }
 
+    // The slides from index first on are bonus slides, left out of the slide counter. The first call wins.
+    void startBonusSlides(int first) {
+        if (bonus_start < 0)
+            bonus_start = first;
+    }
+    // Index of the first bonus slide, or -1.
+    int getBonusStart() const { return bonus_start; }
+
     // Index of the first slide of each frame of the deck file that built this show, and the path of that file.
     void setFrameStarts(const path& deck, std::vector<int> starts) {
         frame_deck = deck;
@@ -138,6 +149,8 @@ public:
     PrimitivePtr getLastPrimitive();
     // Tags for operator<<. inNextFrame adds a copy of the last slide.
     struct in_next_frame {};
+    // Tag that makes the slides added after it bonus slides.
+    struct bonus_slides {};
     // Starts a new slide. With same_title, the title of the previous slide is kept.
     struct new_frame {
         bool same_title = false;
@@ -155,6 +168,7 @@ public:
 
 // Tags to use with operator<<.
 constexpr SlideManager::in_next_frame inNextFrame;
+constexpr SlideManager::bonus_slides bonusSlides;
 constexpr SlideManager::new_frame newFrame{false};
 constexpr SlideManager::new_frame newFrameSameTitle{true};
 constexpr SlideManager::center_tag beginCenter{true};
@@ -184,6 +198,11 @@ inline SlideManager& operator<<(SlideManager& SM, const Keyframe& k) {
 
 inline SlideManager& operator<<(SlideManager& SM, const Slide& S) {
     SM.addSlide(S);
+    return SM;
+}
+
+inline SlideManager& operator<<(SlideManager& SM, SlideManager::bonus_slides) {
+    SM.startBonusSlides(SM.getNumberSlides());
     return SM;
 }
 

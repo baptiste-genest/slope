@@ -222,6 +222,7 @@ slides:
     }
     if (ImGui::CollapsingHeader("In slides", ImGuiTreeNodeFlags_DefaultOpen)) {
         docRows(frameKeys());
+        apiRow("- bonus", "between frames, the frames after it are not counted", mono, px);
         apiRow("- step", "what follows shows on the next slide", mono, px);
         apiRow("- <name>", "a group puts it here, an item id replays it at its last placement", mono, px);
         apiRow("- replace: id", "with: id or an item takes its place", mono, px);

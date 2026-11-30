@@ -789,6 +789,7 @@ bool slope::Slideshow::recompose(const std::function<void(SlideManager&)>& compo
         slides.clear();
         transitions.clear();
         appearing_primitives.clear();
+        bonus_start = -1;
         initialized = false;
     };
     reset();
@@ -822,7 +823,7 @@ bool slope::Slideshow::recompose(const std::function<void(SlideManager&)>& compo
 
 void slope::Slideshow::loadSlides() {
     if (display_slide_number)
-        hud.initialize(slides.size(), [this](int i) { return getSlideTitle(i); });
+        hud.initialize(slides.size(), [this](int i) { return getSlideTitle(i); }, bonus_start);
     spdlog::info("[ number of distinct slides : {} ]", slides.size());
     if (Options::CheckLabels)
         LabelAnchor::reportLabelIssues();
