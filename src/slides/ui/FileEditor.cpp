@@ -861,6 +861,7 @@ void FileEditor::draw(WindowManager& wm) {
         ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0x28, 0x2A, 0x36, kBgAlpha));
         ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, IM_COL32(0x44, 0x47, 0x5A, 255));
+        ImGui::PushStyleColor(ImGuiCol_InputTextCursor, IM_COL32(0, 0, 0, 0));
 
         // the field takes the cursor from the callback, which only runs while it is active
         if (jump_to >= 0 && ImGui::GetActiveID() != body_id)
@@ -871,7 +872,7 @@ void FileEditor::draw(WindowManager& wm) {
                                       inputCallback, this)) {
             dirty = true;
         }
-        ImGui::PopStyleColor(3);
+        ImGui::PopStyleColor(4);
 
         {
             const ImVec2 p_min = ImGui::GetItemRectMin();
@@ -899,10 +900,10 @@ void FileEditor::draw(WindowManager& wm) {
                 return font->CalcTextSizeA(fs, FLT_MAX, 0.f, base + a, base + b).x;
             };
 
-            // Width at which the widget wraps, which is its content area with or without the scrollbar.
-            const float wrap_w = body_win
-                                     ? std::max(1.f, body_win->WorkRect.GetWidth() - (body_win->ScrollbarY ? 0.f : gs.ScrollbarSize))
-                                     : std::max(1.f, avail.x);
+            // ImGui's own wrap width, else clicks land rows away from the drawn text
+            const float wrap_w = st && st->WrapWidth > 0.f ? st->WrapWidth
+                                 : body_win             ? std::max(1.f, body_win->ContentRegionRect.GetWidth() - gs.FramePadding.x - (body_win->ScrollbarY ? 0.f : gs.ScrollbarSize))
+                                                        : std::max(1.f, avail.x);
 
             // one row per wrapped piece of a line, trailing '\n' excluded
             struct Row {
