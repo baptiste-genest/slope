@@ -6,7 +6,10 @@
 
 void slope::HUD::initialize(int n_slides, const std::function<std::string(int)>& get_title, int bonus_start) {
     slide_numbers.resize(n_slides);
+    title_ends.assign(n_slides, false);
     std::set<std::string> done;
+    for (int i = 0; i + 1 < n_slides; i++)
+        title_ends[i] = get_title(i) != get_title(i + 1);
 
     for (int i = 0; i < n_slides; i++) {
         if (bonus_start >= 0 && i >= bonus_start) {
@@ -30,6 +33,12 @@ void slope::HUD::drawSlideNumber(size_t current_slide) const {
         return;
     const auto& DSN = slide_number_display[slide_numbers[current_slide]];
     DSN.first->play(TimeObject(), DSN.second);
+    if (!title_ends[current_slide])
+        return;
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const auto& bg = Canvas::background;
+    const ImU32 ink = ImGui::ColorConvertFloat4ToU32(ImVec4(1.f - bg[0], 1.f - bg[1], 1.f - bg[2], 0.35f));
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), b, ink, 1.5f);
 }
 
 void slope::HUD::drawGizmoMode(const std::string& what) const {

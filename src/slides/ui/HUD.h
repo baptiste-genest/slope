@@ -15,12 +15,14 @@ namespace slope {
 class HUD {
     std::vector<int> slide_numbers;
     std::vector<PrimitiveInSlide> slide_number_display;
+    std::vector<bool> title_ends; // the next slide has another title
 
 public:
     // Prepares the slide numbers for a deck of n_slides slides.
     // The slides from bonus_start on are not counted and show no number, -1 means none.
     void initialize(int n_slides, const std::function<std::string(int)>& get_title, int bonus_start = -1);
     // Draws the number of the current slide in the bottom right corner, unless it is a bonus slide.
+    // It is underlined when the next slide has another title.
     void drawSlideNumber(size_t current_slide) const;
     // Draws the progress of a pause, given the elapsed time and the total duration in seconds.
     void drawPauseIndicator(float elapsed, float duration) const;
