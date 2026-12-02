@@ -128,7 +128,8 @@ void slope::TimeTracker::reset() {
 
 void slope::TimeTracker::drawMenu(int n_slides,
                                   const std::function<std::string(int)>& get_title,
-                                  const std::function<void(int)>& go_to_slide) {
+                                  const std::function<void(int)>& go_to_slide,
+                                  int bonus_start) {
     ImGui::Begin("Slides");
     // without --rehearse nothing is timed, so only the slide list is shown
     const bool timed = Options::Rehearse;
@@ -147,24 +148,30 @@ void slope::TimeTracker::drawMenu(int n_slides,
         ImGui::Separator();
     }
 
-    const int n_cols = !timed ? 1 : has_previous ? 3
-                                                 : 2;
+    const int n_cols = !timed ? 2 : has_previous ? 4
+                                                 : 3;
     std::set<std::string> done;
     if (ImGui::BeginTable("SlideTable", n_cols, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("number", ImGuiTableColumnFlags_WidthFixed);
         for (int i = 0; i < n_slides; i++) {
             auto title = get_title(i);
             if (done.contains(title)) continue;
             done.insert(title);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
+            if (bonus_start < 0 || i < bonus_start) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%d", int(done.size()));
+            }
+            ImGui::TableSetColumnIndex(1);
             if (ImGui::Button(title.c_str()))
                 go_to_slide(i);
             if (!timed)
                 continue;
-            ImGui::TableSetColumnIndex(1);
+            ImGui::TableSetColumnIndex(2);
             ImGui::TextUnformatted(formatTime(time_per_slide_group[title]).c_str());
             if (has_previous) {
-                ImGui::TableSetColumnIndex(2);
+                ImGui::TableSetColumnIndex(3);
                 auto it = previous_time_per_slide_group.find(title);
                 if (it == previous_time_per_slide_group.end())
                     ImGui::TextDisabled("-");

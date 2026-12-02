@@ -51,9 +51,11 @@ public:
     bool hasRecordableSession() const { return started && time_from_start >= 1; }
 
     // Draws the menu with the timings and a list of slides to jump to.
+    // Slides from bonus_start on are not numbered, -1 means there are none.
     void drawMenu(int n_slides,
                   const std::function<std::string(int)>& get_title,
-                  const std::function<void(int)>& go_to_slide);
+                  const std::function<void(int)>& go_to_slide,
+                  int bonus_start = -1);
 };
 
 } // namespace slope

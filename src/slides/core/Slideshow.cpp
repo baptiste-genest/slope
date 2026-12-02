@@ -1010,7 +1010,7 @@ void slope::Slideshow::displayPopUps() {
     else if (wm.isOpen(WindowType::FileEditor))
         file_editor.draw(wm);
     else if (wm.isOpen(WindowType::SlideMenu))
-        time_tracker.drawMenu(slides.size(), [this](int i) { return getSlideTitle(i); }, [this](int i) { goToSlide(i); });
+        time_tracker.drawMenu(slides.size(), [this](int i) { return getSlideTitle(i); }, [this](int i) { goToSlide(i); }, bonus_start);
     else if (wm.isOpen(WindowType::QuitWarning)) {
         ImGui::OpenPopup("Save before quitting?");
         if (ImGui::BeginPopupModal("Save before quitting?", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
