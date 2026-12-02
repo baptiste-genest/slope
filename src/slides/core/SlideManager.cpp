@@ -162,9 +162,13 @@ void slope::SlideManager::clearGroups() {
 }
 
 void slope::SlideManager::markKeyframe(const std::string& name) {
+    markKeyframe(name, std::max(0, getNumberSlides() - 1));
+}
+
+void slope::SlideManager::markKeyframe(const std::string& name, int slide) {
     if (keyframes.contains(name))
         throw std::runtime_error("keyframe \"" + name + "\" is already on slide " + std::to_string(keyframes[name] + 1));
-    keyframes[name] = std::max(0, getNumberSlides() - 1);
+    keyframes[name] = slide;
 }
 
 slope::Slide& slope::SlideManager::getLastSlide() {

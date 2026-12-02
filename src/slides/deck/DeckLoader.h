@@ -167,7 +167,8 @@ using PolyscopePrimitivePtr = std::shared_ptr<PolyscopePrimitive>;
  *     no_template: true                  # and skip the deck template
  *   - frame:
  *       - ...
- *     skip: true                         # skips all slides in frame
+ *     skip: true                         # skips all slides in frame, its keyframes
+ *                                        # go to the next frame that is not skipped
  *   - bonus                              # the frames after it are left out
  *   - frame:                             # of the slide counter
  *       - ...
@@ -457,6 +458,8 @@ private:
     void declareGroup(const std::string& name, const json& val);
     // Name of the group that an item calls, or null for a plain item.
     const std::string* groupCallOf(const json& item) const;
+    // Adds the names of the keyframes in these items, including those in boxes and groups.
+    void collectKeyframes(const json& items, std::vector<std::string>& names) const;
     // Expands a group call and returns what it placed, for its tags.
     std::set<PrimitivePtr> expandGroup(SlideManager& show, const std::string& name,
                                        const json& call);

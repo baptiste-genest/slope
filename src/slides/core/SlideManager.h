@@ -121,6 +121,8 @@ public:
 
     // Gives a name to the slide being built.
     void markKeyframe(const std::string& name);
+    // Same, for the slide of this index, which may be past the end.
+    void markKeyframe(const std::string& name, int slide);
     // Slide index of each keyframe name.
     const std::map<std::string, int>& getKeyframes() const { return keyframes; }
     void clearKeyframes() { keyframes.clear(); }

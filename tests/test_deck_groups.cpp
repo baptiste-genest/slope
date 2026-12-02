@@ -484,6 +484,29 @@ slides: [{frame: [{stack: [card]}]}]
 slides: [{frame: [nothing_declared]}]
 )", "unknown group or item id \"nothing_declared\"", __LINE__);
 
+    // keyframes of a skipped frame go to the next frame shown
+    {
+        load(R"(
+mark:
+  params: {k: }
+  items: [{keyframe: "$k"}]
+slides:
+  - frame: [{keyframe: a}, {latex: x, at: [0.5, 0.5]}]
+  - frame: [{keyframe: b}, step, {keyframe: c}, {mark: , k: d}, {keyframe: e}]
+    skip: true
+  - frame: [{box: [{keyframe: f}]}]
+    skip: true
+  - frame: [{keyframe: e}, {latex: w, at: [0.5, 0.5]}, step, {latex: z, at: [0.4, 0.5]}]
+  - frame: [{keyframe: last}, {keyframe: a}]
+    skip: true
+)");
+        SlideManager show;
+        deck.build(show);
+        const std::map<std::string, int> expected{
+            {"a", 0}, {"b", 1}, {"c", 1}, {"d", 1}, {"e", 1}, {"f", 1}, {"last", 3}};
+        CHECK(show.getKeyframes() == expected);
+    }
+
     fs::remove_all(dir);
     if (failures == 0)
         std::cout << "all deck group checks passed" << std::endl;

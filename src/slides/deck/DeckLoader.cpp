@@ -654,6 +654,8 @@ void DeckLoader::buildImpl(SlideManager& show) {
     // set by "- bonus", the frames after it are left out of the slide counter
     bool bonus = false;
     std::vector<int> frame_starts;
+    // keyframes of skipped frames, with the index of their frame
+    std::vector<std::pair<std::string, size_t>> skipped_keyframes;
     for (const auto& frame : source["slides"]) {
         if (frame.is_string() && frame == "bonus") {
             bonus = true;
@@ -670,6 +672,10 @@ void DeckLoader::buildImpl(SlideManager& show) {
             no_template = frame.value("no_template", false);
             // a skipped frame keeps its entry so the editor still counts it
             if (frame.value("skip", false)) {
+                std::vector<std::string> names;
+                collectKeyframes(*items, names);
+                for (const auto& n : names)
+                    skipped_keyframes.emplace_back(n, frame_starts.size());
                 frame_starts.push_back(-1);
                 continue;
             }
@@ -708,6 +714,10 @@ void DeckLoader::buildImpl(SlideManager& show) {
             frame_starts[i] = next;
         else
             next = frame_starts[i];
+    // a frame that is shown wins over a skipped one with the same keyframe
+    for (const auto& [name, f] : skipped_keyframes)
+        if (!show.getKeyframes().contains(name))
+            show.markKeyframe(name, frame_starts[f]);
     show.setFrameStarts(source_path, std::move(frame_starts));
     // an id is a name too, and a suggestion clashing with one is unusable
     std::set<std::string> taken;
@@ -896,6 +906,44 @@ std::set<PrimitivePtr> DeckLoader::collect(const std::function<void()>& run) {
     }
     collectors.pop_back();
     return placed;
+}
+
+// Nothing is built and mistakes are ignored, since the frame is skipped.
+void DeckLoader::collectKeyframes(const json& items, std::vector<std::string>& names) const {
+    std::vector<std::string> open;
+    std::function<void(const json&)> visit = [&](const json& list) {
+        if (!list.is_array())
+            return;
+        for (const auto& item : list) {
+            if (item.is_object() && item.contains("keyframe") && item["keyframe"].is_string())
+                names.push_back(item["keyframe"].get<std::string>());
+            if (item.is_object() && item.contains("box"))
+                visit(item["box"]);
+
+            std::string group;
+            if (item.is_string())
+                group = item.get<std::string>();
+            else if (item.is_object() && !findItemSpec(item))
+                for (const auto& [key, val] : item.items())
+                    if (deck_groups.count(key))
+                        group = key;
+            auto it = deck_groups.find(group);
+            if (it == deck_groups.end() || std::find(open.begin(), open.end(), group) != open.end())
+                continue;
+            json args = it->second.params;
+            if (item.is_object())
+                for (const auto& [key, val] : item.items()) {
+                    if (key == group && val.is_string())
+                        args["id"] = val;
+                    else if (args.contains(key) && !val.is_null())
+                        args[key] = val;
+                }
+            open.push_back(group);
+            visit(substituteArgs(it->second.items, args, group));
+            open.pop_back();
+        }
+    };
+    visit(items);
 }
 
 // A group is rebuilt at each use, as if its items were written there. The
