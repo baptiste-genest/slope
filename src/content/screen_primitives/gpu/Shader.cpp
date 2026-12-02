@@ -358,11 +358,18 @@ float slidePosition() {
 }
 // the TimeObject's keyframe queries, same names, taking a KF_<name> constant
 int shownFrame() { return int(floor(slidePosition() + 0.5)); }
-bool afterKeyframe (int kf) { return kf >= 0 && shownFrame() >= kf; }
-bool beforeKeyframe(int kf) { return kf >= 0 && shownFrame() <  kf; }
-bool atKeyframe    (int kf) { return shownFrame() == kf; }
+// a skipped keyframe is below -2, same encoding as TimeObject::skippedBefore
+bool kfSkipped(int kf) { return kf <= -3; }
+int  kfFirst(int kf) { return kfSkipped(kf) ? -3 - kf : kf; }
+bool afterKeyframe (int kf) { return kfFirst(kf) >= 0 && shownFrame() >= kfFirst(kf); }
+bool beforeKeyframe(int kf) { return kfFirst(kf) >= 0 && shownFrame() <  kfFirst(kf); }
+bool atKeyframe    (int kf) { return kf >= 0 && shownFrame() == kf; }
 const int keyframe_unreached = -(1 << 24);
-int  slidesSinceKeyframe(int kf) { return kf < 0 ? keyframe_unreached : shownFrame() - kf; }
+int  slidesSinceKeyframe(int kf) {
+    if (kfFirst(kf) < 0) return keyframe_unreached;
+    int n = shownFrame() - kfFirst(kf);
+    return kfSkipped(kf) && n >= 0 ? n + 1 : n;
+}
 // the trapezoid duringKeyframe is built from, in slide position
 float kfWindow(float p, float a, float b, bool sequential) {
     float k = sequential ? 2.0 : 1.0;
@@ -376,12 +383,19 @@ float duringKeyframe(int kf, bool sequential) {
 }
 float duringKeyframe(int kf) { return duringKeyframe(kf, false); }
 float duringKeyframe(int a, int b, bool sequential) {
-    if (a < 0 || b < 0) return 0.0;
-    return kfWindow(slidePosition(), float(min(a, b)), float(max(a, b)), sequential);
+    if (kfFirst(a) < 0 || kfFirst(b) < 0) return 0.0;
+    // doubled, so a skipped keyframe sits between two slides
+    if (2*kfFirst(b) - int(kfSkipped(b)) < 2*kfFirst(a) - int(kfSkipped(a))) {
+        int c = a; a = b; b = c;
+    }
+    int first = kfFirst(a), last = kfFirst(b) - int(kfSkipped(b));
+    if (last < first) return 0.0;
+    return kfWindow(slidePosition(), float(first), float(last), sequential);
 }
 float duringKeyframe(int a, int b) { return duringKeyframe(a, b, false); }
 // rises the same as duringKeyframe(kf) but never falls back
 float sinceKeyframe(int kf, bool sequential) {
+    kf = kfFirst(kf);
     if (kf < 0) return 0.0;
     float k = sequential ? 2.0 : 1.0;
     return smoothstep(0.0, 1.0, clamp(k*(slidePosition() - float(kf)) + 1.0, 0.0, 1.0));
@@ -416,7 +430,7 @@ int keyframeSlideCount() {
     int max_slide = -1;
     if (TimeObject::keyframes)
         for (const auto& [name, slide] : *TimeObject::keyframes)
-            max_slide = std::max(max_slide, slide);
+            max_slide = std::max(max_slide, TimeObject::firstSlide(slide));
     return std::max(max_slide + 1, 1);
 }
 
@@ -427,6 +441,7 @@ std::string keyframeDefines() {
     out += "const int iSlideCount = " + std::to_string(n) + ";\n";
     out += "uniform float iSlideTime[" + std::to_string(n) + "];\n";
     out += "float secondsSinceKeyframe(int kf) {\n"
+           "    kf = kfFirst(kf);\n"
            "    if (kf < 0 || kf >= iSlideCount) return 0.0;\n"
            "    return max(from_begin - iSlideTime[kf], 0.0);\n"
            "}\n";

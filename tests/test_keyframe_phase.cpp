@@ -92,6 +92,42 @@ int main()
         CHECK(std::abs(t.duringKeyframe("a") + t.duringKeyframe("b") - 1) < 1e-6);
     }
 
+    // ── a skipped keyframe is passed between slides 1 and 2 ──────────────
+    static const std::map<std::string, int> sk{
+        {"one", 1}, {"two", 2}, {"four", 4},
+        {"s", TimeObject::skippedBefore(2)}, {"s2", TimeObject::skippedBefore(2)},
+        {"s4", TimeObject::skippedBefore(4)}, {"start", TimeObject::skippedBefore(0)}};
+    TimeObject::keyframes = &sk;
+    for (int n = 0; n < 6; n++) {
+        const TimeObject t = at(n, 1.0);
+        CHECK(t.afterKeyframe("s") == (n >= 2));
+        CHECK(t.beforeKeyframe("s") == (n < 2));
+        CHECK(!t.atKeyframe("s"));
+        CHECK(t.slidesSinceKeyframe("s") == (n < 2 ? n - 2 : n - 1));
+        CHECK(t.afterKeyframe("start") && t.slidesSinceKeyframe("start") == n + 1);
+        for (parameter p : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+            const TimeObject u = at(n, p);
+            CHECK(u.duringKeyframe("s") == 0);
+            CHECK(u.duringKeyframe("s", "s2") == 0);
+            CHECK(u.sinceKeyframe("s") == u.sinceKeyframe("two"));
+            // windows with one or both ends skipped, in either order
+            CHECK(u.duringKeyframe("one", "s") == u.duringKeyframe("one"));
+            CHECK(u.duringKeyframe("s", "two") == u.duringKeyframe("two"));
+            CHECK(u.duringKeyframe("two", "s") == u.duringKeyframe("two"));
+            CHECK(u.duringKeyframe("s", "four") == u.duringKeyframe("two", std::string("four")));
+        }
+        // a literal second name is a name, not the sequential flag
+        for (parameter p : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+            const TimeObject u = at(n, p);
+            const std::string one = "one", four = "four";
+            CHECK(u.duringKeyframe("one", "four") == u.duringKeyframe(one, four));
+            CHECK(u.duringKeyframe(one, "four") == u.duringKeyframe(one, four));
+            CHECK(u.duringKeyframe("one", "four", true) == u.duringKeyframe(one, four, true));
+            CHECK(u.duringKeyframe("one", true) == u.duringKeyframe("one", one, true));
+        }
+        CHECK((t.duringKeyframe("s", "s4") == 1) == (n == 2 || n == 3));
+    }
+
     std::cout << (failures ? "FAILED" : "ok") << std::endl;
     return failures ? 1 : 0;
 }

@@ -716,8 +716,7 @@ void DeckLoader::buildImpl(SlideManager& show) {
             next = frame_starts[i];
     // a frame that is shown wins over a skipped one with the same keyframe
     for (const auto& [name, f] : skipped_keyframes)
-        if (!show.getKeyframes().contains(name))
-            show.markKeyframe(name, frame_starts[f]);
+        show.markSkippedKeyframe(name, frame_starts[f]);
     show.setFrameStarts(source_path, std::move(frame_starts));
     // an id is a name too, and a suggestion clashing with one is unusable
     std::set<std::string> taken;

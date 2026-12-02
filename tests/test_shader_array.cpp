@@ -118,6 +118,67 @@ int main()
     CHECK(back[0] == 9.f);
     CHECK(back[8] == 2.f);
 
+    // keyframe queries answer the same in GLSL as in C++, skipped ones included
+    {
+        const std::map<std::string, int> kf{
+            {"two", 2}, {"four", 4}, {"s", TimeObject::skippedBefore(2)},
+            {"s4", TimeObject::skippedBefore(4)}, {"end", TimeObject::skippedBefore(6)}};
+        std::map<int, TimeTypeSec> times;
+        TimeObject::keyframes = &kf;
+        TimeObject::slide_times = &times;
+        const std::vector<std::string> names = {"two", "s", "s4", "end", "nope"};
+        std::string body;
+        int n = 0;
+        auto out = [&](const std::string& e) {
+            body += "result[" + std::to_string(n++) + "] = float(" + e + ");\n";
+        };
+        for (const auto& k : names) {
+            for (const char* q : {"afterKeyframe", "beforeKeyframe", "atKeyframe", "slidesSinceKeyframe",
+                                  "secondsSinceKeyframe", "duringKeyframe", "sinceKeyframe"})
+                out(std::string(q) + "(\"" + k + "\")");
+            for (const char* o : {"two", "four", "s"})
+                out("duringKeyframe(\"" + k + "\", \"" + o + "\", true)");
+        }
+        auto kfx = Shader::Add("layout(std430, binding = 0) buffer Out { float result[]; };\n"
+                               "void main() {\n" + body + "fragColor = vec4(0.0);\n}\n");
+        kfx->setResolution(1, 1);
+        kfx->setHidden();
+        kfx->allocBuffer(0, n * sizeof(float));
+        std::vector<float> got(n, -1.f);
+        for (int slide = 0; slide < 6; slide++)
+            for (float p : {0.2f, 0.7f, 1.f}) {
+                times.clear();
+                for (int i = 0; i <= slide; i++)
+                    times[i] = i;
+                t.absolute_frame_number = slide;
+                t.slide_progress = p;
+                t.from_begin = slide + 0.5;
+                ImGui::NewFrame();
+                ImGui::Begin("test");
+                kfx->draw(t, sis);
+                ImGui::End();
+                ImGui::EndFrame();
+                CHECK(kfx->readBuffer(0, got));
+                std::vector<double> want;
+                for (const auto& k : names) {
+                    for (double v : {double(t.afterKeyframe(k)), double(t.beforeKeyframe(k)), double(t.atKeyframe(k)),
+                                     double(t.slidesSinceKeyframe(k)), double(t.secondsSinceKeyframe(k)),
+                                     double(t.duringKeyframe(k)), double(t.sinceKeyframe(k))})
+                        want.push_back(v);
+                    for (const char* o : {"two", "four", "s"})
+                        want.push_back(t.duringKeyframe(k, o, true));
+                }
+                for (int i = 0; i < n; i++)
+                    if (std::abs(got[i] - want[i]) > 1e-4) {
+                        std::cerr << "query " << i << " on slide " << slide << " at " << p << " : GLSL "
+                                  << got[i] << ", C++ " << want[i] << std::endl;
+                        failures++;
+                    }
+            }
+        TimeObject::keyframes = nullptr;
+        TimeObject::slide_times = nullptr;
+    }
+
     fx.reset();
     ImGui::DestroyContext();
     glfwDestroyWindow(win);

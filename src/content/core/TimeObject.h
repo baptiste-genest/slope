@@ -37,6 +37,13 @@ struct TimeObject {
     // Going back drops the later entries, so a slide entered again restarts.
     static const std::map<int, TimeTypeSec>* slide_times;
 
+    // A keyframe of a skipped frame is passed just before a slide, and is never the current one.
+    // It is stored as a negative index, below the -2 of an unknown name.
+    static constexpr int skippedBefore(int slide) { return -3 - slide; }
+    static constexpr bool isSkipped(int k) { return k <= -3; }
+    // First slide shown once the keyframe is reached, negative for an unknown name.
+    static constexpr int firstSlide(int k) { return isSkipped(k) ? -3 - k : k; }
+
     // Slide used by the boolean queries below, which changes at the middle of a transition.
     int shownFrame() const;
 
@@ -51,6 +58,7 @@ struct TimeObject {
     static constexpr int keyframe_unreached = -(1 << 24);
 
     // Number of slides since a keyframe, negative before it and 0 on it.
+    // It goes from -1 to 1 when the frame of the keyframe is skipped.
     //   stage = std::clamp(t.slidesSinceKeyframe("build"), 0, 3);
     int slidesSinceKeyframe(const std::string& name) const;
 
@@ -75,6 +83,11 @@ struct TimeObject {
     parameter duringKeyframe(const std::string& name, bool sequential = false) const;
     parameter duringKeyframe(const std::string& from, const std::string& to,
                              bool sequential = false) const;
+    // A literal would convert to the bool above before it converts to a string.
+    parameter duringKeyframe(const std::string& from, const char* to,
+                             bool sequential = false) const {
+        return duringKeyframe(from, std::string(to), sequential);
+    }
 
     // Rises like duringKeyframe("a") and stays at 1 after its keyframe.
     //   opacity = t.sinceKeyframe("reveal");

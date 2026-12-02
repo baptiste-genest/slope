@@ -168,7 +168,7 @@ using PolyscopePrimitivePtr = std::shared_ptr<PolyscopePrimitive>;
  *   - frame:
  *       - ...
  *     skip: true                         # skips all slides in frame, its keyframes
- *                                        # go to the next frame that is not skipped
+ *                                        # are passed without being shown
  *   - bonus                              # the frames after it are left out
  *   - frame:                             # of the slide counter
  *       - ...
