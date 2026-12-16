@@ -165,6 +165,8 @@ struct Latex : public TextualPrimitive {
 
     // Compiles every object queued by MakeObject in a single pdflatex run.
     static void FlushPending();
+    // Copies the image of every formula to a folder, for a browser build.
+    static void CopyImagesTo(const path& folder);
     static std::vector<LatexPtr> pending;
 
     // Takes the images of a finished background batch. Called every frame.

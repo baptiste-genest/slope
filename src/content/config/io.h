@@ -40,7 +40,9 @@ inline std::string normalizedDir(const path& p) {
 // Runs a shell command and returns its exit code.
 // On Windows the command is quoted again because cmd.exe /c removes the outer quotes.
 inline int runCommand(const std::string& cmd) {
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+    return -1; // no process to start in a browser
+#elif defined(_WIN32)
     return std::system(("\"" + cmd + "\"").c_str());
 #else
     return std::system(cmd.c_str());

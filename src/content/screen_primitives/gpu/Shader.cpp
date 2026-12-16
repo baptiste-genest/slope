@@ -22,6 +22,10 @@
 #include <dlfcn.h>
 #include "extern/stb_image.h"
 #endif
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+#include "web_glsl.h"
+#endif
 
 namespace slope {
 
@@ -209,8 +213,13 @@ GL& gl() {
     tried = true;
     bool ok = true;
     // L is required, LO is optional and guarded at every call site
+#ifdef __EMSCRIPTEN__
+#define L(fn, name) g.fn = reinterpret_cast<decltype(g.fn)>(&gl##fn) // linked in, nothing to look up
+#define LO(fn, name) ((void)0)
+#else
 #define L(fn, name) ok &= loadOne(g.fn, name, true)
 #define LO(fn, name) loadOne(g.fn, name, false)
+#endif
     L(CreateShader, "glCreateShader");
     L(ShaderSource, "glShaderSource");
     L(CompileShader, "glCompileShader");
@@ -267,7 +276,9 @@ GL& gl() {
     L(BufferData, "glBufferData");
     L(BufferSubData, "glBufferSubData");
     L(BindBufferBase, "glBindBufferBase");
+#ifndef __EMSCRIPTEN__ // only serves the SSBOs, which WebGL has not
     L(GetBufferSubData, "glGetBufferSubData");
+#endif
     L(DeleteBuffers, "glDeleteBuffers");
     // 4.3 like the SSBOs it serves, absent on an older context
     LO(ClearBufferData, "glClearBufferData");
@@ -782,7 +793,12 @@ SLGLuint compileStage(SLGLenum type, const std::string& src, const char* label,
                       std::string* log_out = nullptr) {
     auto& g = gl();
     SLGLuint s = g.CreateShader(type);
+#ifdef __EMSCRIPTEN__
+    const std::string es = webglsl::toES(src);
+    const SLGLchar* p = es.c_str();
+#else
     const SLGLchar* p = src.c_str();
+#endif
     g.ShaderSource(s, 1, &p, nullptr);
     g.CompileShader(s);
     SLGLint ok = 0;
@@ -1480,7 +1496,7 @@ bool Shader::readBuffer(int binding, void* dst, std::size_t bytes) const {
     auto& g = gl();
     auto it = ssbos.find(binding);
     if (!g.ok || it == ssbos.end() || !it->second || !it->second->id ||
-        bytes == 0 || !dst)
+        bytes == 0 || !dst || !g.GetBufferSubData)
         return false;
     bytes = std::min(bytes, it->second->bytes);
     g.BindBuffer(SL_SHADER_STORAGE_BUFFER, it->second->id);

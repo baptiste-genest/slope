@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@SLOPE_WEB_TITLE@</title>
+<style>
+html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+canvas { display: block; outline: none; }
+#load { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px;
+        background: #fff; color: #444; font: 15px system-ui, sans-serif; text-align: center; }
+#load progress { width: 240px; }
+#bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 4px; opacity: 0; transition: opacity .2s; }
+#bar.on.awake { opacity: .75; }
+#bar button { width: 40px; height: 40px; border: 0; border-radius: 6px; background: #333; color: #fff;
+              font-size: 18px; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="load"><span id="status">Loading</span><progress id="progress" max="1" value="0"></progress></div>
+<div id="bar">
+  <button data-key="ArrowLeft" data-code="37" aria-label="Previous slide">&#8592;</button>
+  <button data-key="ArrowRight" data-code="39" aria-label="Next slide">&#8594;</button>
+  <button id="full" aria-label="Full screen">&#9974;</button>
+</div>
+<script>
+const canvas = document.getElementById('canvas');
+const load = document.getElementById('load'), bar = document.getElementById('bar');
+const fail = text => { load.style.display = ''; document.getElementById('status').textContent = text;
+                       document.getElementById('progress').hidden = true; };
+var Module = {
+  canvas,
+  arguments: ['--project_path', '/deck', '--resolution', innerWidth + 'x' + innerHeight],
+  setStatus(text) {
+    const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+    if (m) document.getElementById('progress').value = m[1] / m[2];
+  },
+  slopeReady() { load.style.display = 'none'; bar.classList.add('on'); },
+  onAbort(what) { fail('This presentation could not start: ' + what); }
+};
+if (!document.createElement('canvas').getContext('webgl2')) fail('This presentation needs a browser with WebGL 2.');
+// the show reads the keyboard only, so a button presses a key
+for (const b of bar.querySelectorAll('[data-key]'))
+  b.onclick = () => {
+    const opt = { key: b.dataset.key, code: b.dataset.key, keyCode: +b.dataset.code, which: +b.dataset.code, bubbles: true };
+    window.dispatchEvent(new KeyboardEvent('keydown', opt));
+    setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', opt)), 80);
+    b.blur();
+  };
+// shown while the pointer moves, they would hide the bottom of a slide
+let asleep;
+for (const e of ['pointermove', 'pointerdown'])
+  addEventListener(e, () => {
+    bar.classList.add('awake');
+    clearTimeout(asleep);
+    asleep = setTimeout(() => bar.classList.remove('awake'), 1500);
+  }, true);
+document.getElementById('full').onclick = () =>
+  document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

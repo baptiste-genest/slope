@@ -1,0 +1,116 @@
+diff --git a/include/polyscope/render/opengl/gl_engine.h b/include/polyscope/render/opengl/gl_engine.h
+index 7e06d35..f2e39d0 100644
+--- a/include/polyscope/render/opengl/gl_engine.h
++++ b/include/polyscope/render/opengl/gl_engine.h
+@@ -267,6 +267,7 @@ struct GLShaderTexture {
+ // This class takes ownership and handles program deletion in its destructor
+ class GLCompiledProgram {
+ public:
++  int stripLength = 0; // vertices per point once a geometry stage was folded in, 0 otherwise
+   GLCompiledProgram(const std::vector<ShaderStageSpecification>& stages, DrawMode dm);
+   ~GLCompiledProgram();
+ 
+diff --git a/src/render/opengl/gl_engine.cpp b/src/render/opengl/gl_engine.cpp
+index 608f013..a663d8e 100644
+--- a/src/render/opengl/gl_engine.cpp
++++ b/src/render/opengl/gl_engine.cpp
+@@ -30,6 +30,10 @@
+ 
+ #include "stb_image.h"
+ 
++#ifdef __EMSCRIPTEN__
++#include "web_glsl.h"
++#endif
++
+ #include <algorithm>
+ #include <set>
+ 
+@@ -1088,15 +1092,33 @@ GLCompiledProgram::GLCompiledProgram(const std::vector<ShaderStageSpecification>
+ 
+ GLCompiledProgram::~GLCompiledProgram() { glDeleteProgram(programHandle); }
+ 
+-void GLCompiledProgram::compileGLProgram(const std::vector<ShaderStageSpecification>& stages) {
++void GLCompiledProgram::compileGLProgram(const std::vector<ShaderStageSpecification>& stagesIn) {
++
++#ifdef __EMSCRIPTEN__
++  std::vector<ShaderStageSpecification> stages;
++  const bool hasGeom = stagesIn.size() == 3 && stagesIn[1].stage == ShaderStageType::Geometry;
++  for (size_t i = 0; i < stagesIn.size(); i++) {
++    if (hasGeom && i == 1) continue;
++    const ShaderStageSpecification& s = stagesIn[i];
++    std::string src = hasGeom && i == 0 ? webglsl::merge(s.src, stagesIn[1].src, stripLength) : s.src;
++    stages.push_back(ShaderStageSpecification{s.stage, s.uniforms, s.attributes, s.textures, webglsl::toES(src + shaderCommonSource)});
++  }
++#else
++  const std::vector<ShaderStageSpecification>& stages = stagesIn;
++#endif
+ 
+ 
+   // Compile all of the shaders
+   std::vector<ShaderHandle> handles;
+   for (const ShaderStageSpecification& s : stages) {
+     ShaderHandle h = glCreateShader(native(s.stage));
++#ifdef __EMSCRIPTEN__
++    const char* text = s.src.c_str(); // the common part is already in
++    glShaderSource(h, 1, &text, nullptr);
++#else
+     std::array<const char*, 2> srcs = {s.src.c_str(), shaderCommonSource};
+     glShaderSource(h, 2, &(srcs[0]), nullptr);
++#endif
+     glCompileShader(h);
+ 
+     // Catch the error here, so we can print shader source before re-throwing
+@@ -1328,6 +1350,9 @@ void GLShaderProgram::assignBufferToVAO(GLShaderAttribute& a) {
+   for (int iArrInd = 0; iArrInd < a.arrayCount; iArrInd++) {
+ 
+     glEnableVertexAttribArray(a.location + iArrInd);
++#ifdef __EMSCRIPTEN__
++    if (compiledProgram->stripLength > 0) glVertexAttribDivisor(a.location + iArrInd, 1);
++#endif
+ 
+     switch (a.type) {
+     case RenderDataType::Float:
+@@ -2217,6 +2242,14 @@ void GLShaderProgram::draw() {
+ 
+   activateTextures();
+ 
++#ifdef __EMSCRIPTEN__
++  if (compiledProgram->stripLength > 0) {
++    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, compiledProgram->stripLength, drawDataLength);
++    checkGLError();
++    return;
++  }
++#endif
++
+   switch (drawMode) {
+   case DrawMode::Points:
+     glDrawArrays(GL_POINTS, 0, drawDataLength);
+diff --git a/src/render/opengl/gl_engine_glfw.cpp b/src/render/opengl/gl_engine_glfw.cpp
+index dceb014..522975f 100644
+--- a/src/render/opengl/gl_engine_glfw.cpp
++++ b/src/render/opengl/gl_engine_glfw.cpp
+@@ -151,7 +151,11 @@ void GLEngineGLFW::createNewImGuiContext() {
+   // Set up ImGUI glfw bindings
+   if (!imguiInitialized) {
+     ImGui_ImplGlfw_InitForOpenGL(mainWindow, !imguiInitialized);
++    #ifdef __EMSCRIPTEN__
++    const char* glsl_version = "#version 300 es";
++#else
+     const char* glsl_version = "#version 150";
++#endif
+     ImGui_ImplOpenGL3_Init(glsl_version);
+ 
+ 
+diff --git a/src/render/opengl/shaders/lighting_shaders.cpp b/src/render/opengl/shaders/lighting_shaders.cpp
+index 5eb8e91..15b6ad8 100644
+--- a/src/render/opengl/shaders/lighting_shaders.cpp
++++ b/src/render/opengl/shaders/lighting_shaders.cpp
+@@ -65,7 +65,7 @@ R"(
+ 
+         ${ DOWNSAMPLE_RESOLVE }$
+           
+-        return result / (downsampleFactor * downsampleFactor);
++        return result / float(downsampleFactor * downsampleFactor);
+       } 
+ 
+       void main() {

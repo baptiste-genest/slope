@@ -66,6 +66,9 @@ void slope::Prompter::initWindow() {
 }
 
 void slope::Prompter::render(const std::string& text, TimeStamp fromBegin) {
+#ifdef __EMSCRIPTEN__
+    return; // a page has one window
+#endif
     if (!window)
         initWindow();
 

@@ -34,6 +34,7 @@ int Options::ExportTransitionSamples = 0;
 bool Options::RecordMode = false;
 int Options::RecordFPS = 30;
 double Options::RecordDwell = 2.0;
+std::string Options::WebAssets;
 bool Options::CheckLabels = false;
 bool Options::CompileShadersOnly = false;
 bool Options::Rehearse = false;

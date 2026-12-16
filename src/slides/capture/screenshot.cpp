@@ -5,6 +5,10 @@
 void slope::screenshot(std::string file) {
     spdlog::error("not implemented yet for APPLE");
 }
+#elif defined(__EMSCRIPTEN__)
+void slope::screenshot(std::string file) {
+    spdlog::error("not available in a browser");
+}
 #elif defined(_WIN32)
 void slope::screenshot(std::string file) {
     spdlog::error("not implemented yet for Windows");

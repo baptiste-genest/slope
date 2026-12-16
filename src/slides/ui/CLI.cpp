@@ -48,6 +48,9 @@ int slope::parseCLI(int argc, char** argv) {
                 Options::RecordFPS = std::stoi(argv[++i]);
             } else if (arg == "--record_dwell" && i + 1 < argc) {
                 Options::RecordDwell = std::stod(argv[++i]);
+            } else if (arg == "--web_assets" && i + 1 < argc) {
+                Options::ExportMode = true;
+                Options::WebAssets = argv[++i];
             } else if (arg == "--check_labels") {
                 Options::CheckLabels = true;
             } else if (arg == "--compile_shaders") {

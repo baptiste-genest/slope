@@ -126,6 +126,29 @@ void slope::Latex::FlushPending() {
     adoptResult(result, todo);
 }
 
+void slope::Latex::CopyImagesTo(const path& folder) {
+    FlushPending();
+    std::filesystem::create_directories(folder);
+    const auto replace = std::filesystem::copy_options::overwrite_existing;
+    std::set<std::string> done;
+    for (const auto& p : Primitive::primitives) {
+        auto l = std::dynamic_pointer_cast<Latex>(p);
+        if (!l)
+            continue;
+        const path png = GetLatexPath(l->full_content);
+        if (!io::file_exists(png) || !done.insert(png.string()).second)
+            continue;
+        std::filesystem::copy_file(png, folder / png.filename(), replace);
+        if (const path bl = BaselinePath(png); io::file_exists(bl))
+            std::filesystem::copy_file(bl, folder / bl.filename(), replace);
+    }
+    // where the lines of each algorithm sit, for its focus and reveal
+    for (const auto& f : std::filesystem::directory_iterator(Options::CachePath))
+        if (f.path().extension() == ".lines")
+            std::filesystem::copy_file(f.path(), folder / f.path().filename(), replace);
+    spdlog::info("{} latex images copied to {}", done.size(), folder.string());
+}
+
 void slope::Latex::updateContent(json j) {
     isFormula = j[0] == 1;
     content = j[1];
@@ -299,7 +322,12 @@ void slope::Latex::RegenerateAll() {
         return;
     }
     spdlog::info("recompiling {} latex primitives ({} to render)...", batch_targets.size(), jobs.size());
+#ifdef __EMSCRIPTEN__
+    batch_future = std::async(std::launch::deferred, [jobs] { return GenerateLatexBatch(jobs); });
+    batch_future.wait(); // no thread, and nothing to render
+#else
     batch_future = std::async(std::launch::async, [jobs] { return GenerateLatexBatch(jobs); });
+#endif
 }
 
 void slope::Latex::PumpBatch() {

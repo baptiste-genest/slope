@@ -32,6 +32,9 @@ struct Options {
     /// Seconds each settled slide is held, clocks still running, for --record
     static double RecordDwell;
 
+    /// Folder where --web_assets copies the latex images of the deck, empty otherwise
+    static std::string WebAssets;
+
     /// Report unused, duplicated or defaulted anchor labels at startup (--check_labels)
     static bool CheckLabels;
 

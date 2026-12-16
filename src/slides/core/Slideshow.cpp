@@ -14,6 +14,10 @@
 #include <spdlog/spdlog.h>
 #include <cstdio>
 #include <cstdlib>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#endif
 
 // X11 comes in through GLFW and defines None, which eats TransparencyMode::None
 #ifdef None
@@ -349,6 +353,9 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
 
     if (slope::Options::HideSlideNumbers)
         display_slide_number = false;
+#ifdef __EMSCRIPTEN__
+    display_reload_errors = false; // they are for the author, the console still has them
+#endif
 
     slope::Options::ProjectName = project_name;
 
@@ -440,9 +447,37 @@ void slope::Slideshow::goToSlide(int slide_nb) {
     slides[state.current].setCam(false); // a jump lands, it does not fly
 }
 
+#ifdef __EMSCRIPTEN__
+static void fitWindowToPage() {
+    const int w = EM_ASM_INT({ return innerWidth; }), h = EM_ASM_INT({ return innerHeight; });
+    glfwSetWindowSize(glfwGetCurrentContext(), w, h);
+}
+
+// a page owns the loop and calls back once per frame, so this never returns
+static void runInPage() {
+    fitWindowToPage();
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false,
+                                   [](int, const EmscriptenUiEvent*, void*) {
+                                       fitWindowToPage();
+                                       return EM_BOOL(false);
+                                   });
+    emscripten_set_main_loop([] {
+        polyscope::frameTick();
+        static bool first = true;
+        if (first)
+            EM_ASM({ if (Module.slopeReady) Module.slopeReady(); });
+        first = false;
+    }, 0, true);
+}
+#endif
+
 void slope::Slideshow::run() {
     if (help_wanted)
         return;
+    if (!Options::WebAssets.empty()) {
+        Latex::CopyImagesTo(Options::WebAssets);
+        return;
+    }
     // keyframes are baked into the programs, so publish them before compiling
     TimeObject::keyframes = &keyframes;
     TimeObject::slide_times = &slide_times;
@@ -453,7 +488,11 @@ void slope::Slideshow::run() {
         polyscope::state::userCallback = [this]() {
             play();
         };
+#ifdef __EMSCRIPTEN__
+        runInPage();
+#else
         polyscope::show();
+#endif
     } else if (Options::RecordMode) {
         recordVideo();
     } else if (Options::ExportTransitionSamples > 0) {
@@ -892,6 +931,13 @@ void slope::Slideshow::transformEditor() {
 }
 
 void slope::Slideshow::handleInputs() {
+#ifdef __EMSCRIPTEN__
+    // a published deck is played, not edited
+    for (const auto& input : input_manager.getInputs())
+        if (ImGui::IsKeyPressed(input.trigger) && (input.isPopUp || !wm.isAnyOpen()))
+            input.callback();
+    return;
+#endif
     drag_editor.handle(slides[state.current], wm);
 
     if (wm.isModalOpen())
@@ -944,6 +990,11 @@ void slope::Slideshow::addKeyboardInputs() {
             } }, false);
     input_manager.addInput("previous slide", "left arrow", ImGuiKey_LeftArrow, [this]() { previousFrame(); }, false);
     input_manager.addInput("skip to next slide without transition", "down arrow", ImGuiKey_DownArrow, [this]() { forceNextFrame(); }, false);
+#ifdef __EMSCRIPTEN__
+    input_manager.addInput("show slide goto", "Tab", ImGuiKey_Tab, [this]() { wm.Toggle(WindowType::SlideMenu); }, true);
+    input_manager.addInput("show animation parameter tuner", "A", ImGuiKey_A, [this]() { wm.Toggle(WindowType::Tuner); }, true);
+    return;
+#endif
     input_manager.addInput("screenshot", "P", ImGuiKey_P, [this]() {
             static int screenshot_count = 0;
             constexpr int nb_zeros = 6;
@@ -990,6 +1041,9 @@ bool slope::Slideshow::inGizmoMode() const {
 }
 
 void slope::Slideshow::handleGuizmos() {
+#ifdef __EMSCRIPTEN__
+    return;
+#endif
     if (ImGui::IsKeyPressed(ImGuiKey_T))
         wm.Toggle(WindowType::Transform);
 

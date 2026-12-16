@@ -29,16 +29,22 @@ foreach(_dir ${_slope_eigen_dirs})
         break()
     endif()
 endforeach()
-include(polyscope)
+if (EMSCRIPTEN)
+  include(web)
+else()
+  include(polyscope)
+endif()
 include(spdlog)
 include(fmt)
 include(yamlcpp)
-include(luajit)
+if (NOT EMSCRIPTEN)
+  include(luajit)
+endif()
 include(treesitter)
 
-find_package(OpenGL REQUIRED)
-
 ## External tools configuration
+if (NOT EMSCRIPTEN) # none of them runs in a browser
+find_package(OpenGL REQUIRED)
 find_package(LATEX COMPONENTS PDFLATEX REQUIRED)
 # System32 ships an unrelated convert.exe
 if (WIN32)
@@ -63,6 +69,7 @@ if (NOT SLOPE_GHOSTSCRIPT)
   message(WARNING "Could not find ghostscript (gs/gswin64c), imagemagick cannot read pdf and LaTeX will fail")
 endif()
 set(SLOPE_PDFLATEX ${PDFLATEX_COMPILER})
+endif()
 
 ## Video playback is opt-in content, a missing ffmpeg is not a build error but
 ## a Video primitive that will refuse to play at runtime.
@@ -80,6 +87,10 @@ endif()
 set(SLOPE_SHADER_PATH "${PROJECT_SOURCE_DIR}/src/shaders/" CACHE PATH
     "Directory the shader stdlib (#include <...>) is read from")
 
+if (EMSCRIPTEN) # where slope_web_deck puts them
+  set(SLOPE_SHADER_PATH "/slope/shaders/")
+endif()
+
 message(STATUS "pdflatex compiler: ${SLOPE_PDFLATEX}")
 message(STATUS "convert tool: ${SLOPE_CONVERT}")
 message(STATUS "ghostscript: ${SLOPE_GHOSTSCRIPT}")
@@ -88,6 +99,9 @@ message(STATUS "shader stdlib: ${SLOPE_SHADER_PATH}")
 # the highlight queries assembled by cmake/treesitter.cmake
 set(SLOPE_QUERY_PATH "${SLOPE_QUERY_BUILD_DIR}/" CACHE PATH
     "where Code looks for the tree-sitter highlight queries")
+if (EMSCRIPTEN)
+  set(SLOPE_QUERY_PATH "/slope/queries/")
+endif()
 message(STATUS "highlight queries: ${SLOPE_QUERY_PATH}")
 # per build dir, it holds the tool paths
 configure_file(${PROJECT_SOURCE_DIR}/src/content/config/Options.cpp.in
