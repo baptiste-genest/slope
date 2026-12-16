@@ -3,6 +3,7 @@
 
 #define STRING(x) #x
 #define TOSTRING(x) STRING(x)
+#include <set>
 #include <string>
 
 #include "libslope.h"
@@ -32,8 +33,12 @@ struct Options {
     /// Seconds each settled slide is held, clocks still running, for --record
     static double RecordDwell;
 
-    /// Folder where --web_assets copies the latex images of the deck, empty otherwise
-    static std::string WebAssets;
+    /// Program to turn into a web page before quitting (--export_web), empty otherwise
+    static std::string WebExport;
+    /// Files of the deck found outside the project folder, --export_web refuses them
+    static std::set<std::string> OutsideProject;
+    /// Build folder of the program, and what --export_web runs
+    static std::string BuildPath, PathToCMAKE, WebScripts;
 
     /// Report unused, duplicated or defaulted anchor labels at startup (--check_labels)
     static bool CheckLabels;

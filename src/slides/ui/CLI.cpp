@@ -48,9 +48,9 @@ int slope::parseCLI(int argc, char** argv) {
                 Options::RecordFPS = std::stoi(argv[++i]);
             } else if (arg == "--record_dwell" && i + 1 < argc) {
                 Options::RecordDwell = std::stod(argv[++i]);
-            } else if (arg == "--web_assets" && i + 1 < argc) {
+            } else if (arg == "--export_web") {
                 Options::ExportMode = true;
-                Options::WebAssets = argv[++i];
+                Options::WebExport = path(argv[0]).stem().string();
             } else if (arg == "--check_labels") {
                 Options::CheckLabels = true;
             } else if (arg == "--compile_shaders") {
@@ -72,6 +72,10 @@ int slope::parseCLI(int argc, char** argv) {
     // Required argument check
     if (Options::ProjectPath.empty()) {
         std::cerr << "--project_path is required\n";
+        return 1;
+    }
+    if (!Options::WebExport.empty() && !data_path.empty()) {
+        std::cerr << "--export_web packs the project folder only, it cannot be used with --data_path\n";
         return 1;
     }
     Options::ProjectPath = normalizedDir(Options::ProjectPath);

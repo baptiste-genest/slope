@@ -121,8 +121,14 @@ private:
     // Prepares the slides for playing.
     void initializeSlides();
 
+    // Draws the first slides, settled, each to its file.
+    void renderStills(const std::function<path(int)>& slidePng, int count);
+
     // Exports one image per slide as a PDF.
     void exportPDF();
+
+    // Builds the deck for the browser and packs the project folder with it.
+    void exportWeb();
 
     // Exports images taken during every slide change, and not only at its ends.
     void exportTransitions();

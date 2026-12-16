@@ -449,8 +449,12 @@ void slope::Slideshow::goToSlide(int slide_nb) {
 
 #ifdef __EMSCRIPTEN__
 static void fitWindowToPage() {
-    const int w = EM_ASM_INT({ return innerWidth; }), h = EM_ASM_INT({ return innerHeight; });
-    glfwSetWindowSize(glfwGetCurrentContext(), w, h);
+    const double w = EM_ASM_INT({ return innerWidth; }), h = EM_ASM_INT({ return innerHeight; });
+    if (w < 1 || h < 1)
+        return;
+    // fonts are in pixels, so a small page gets the same picture shrunk and not larger text
+    const double scale = std::max(slope::Options::ScreenResolutionWidth / w, slope::Options::ScreenResolutionHeight / h);
+    glfwSetWindowSize(glfwGetCurrentContext(), (int)std::round(w * scale), (int)std::round(h * scale));
 }
 
 // a page owns the loop and calls back once per frame, so this never returns
@@ -474,10 +478,6 @@ static void runInPage() {
 void slope::Slideshow::run() {
     if (help_wanted)
         return;
-    if (!Options::WebAssets.empty()) {
-        Latex::CopyImagesTo(Options::WebAssets);
-        return;
-    }
     // keyframes are baked into the programs, so publish them before compiling
     TimeObject::keyframes = &keyframes;
     TimeObject::slide_times = &slide_times;
@@ -493,6 +493,8 @@ void slope::Slideshow::run() {
 #else
         polyscope::show();
 #endif
+    } else if (!Options::WebExport.empty()) {
+        exportWeb();
     } else if (Options::RecordMode) {
         recordVideo();
     } else if (Options::ExportTransitionSamples > 0) {
@@ -515,15 +517,9 @@ namespace {
 std::string quote(const std::string& s) { return "\"" + s + "\""; }
 } // namespace
 
-void slope::Slideshow::exportPDF() {
+void slope::Slideshow::renderStills(const std::function<path(int)>& slidePng, int count) {
     if (!initialized)
         initializeSlides();
-
-    // /tmp is POSIX only, this is %TEMP% on Windows and /tmp elsewhere
-    const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
-    auto slidePng = [&](int i) {
-        return tmp_dir / ("slope_export_slide_" + std::to_string(i) + ".png");
-    };
 
     const TimeTypeSec settle_time = 10;
 
@@ -557,8 +553,8 @@ void slope::Slideshow::exportPDF() {
     opts.includeUI = true;
     opts.transparentBackground = false;
 
-    for (int i = 0; i < (int)slides.size(); i++) {
-        spdlog::info("exporting slide {} / {}", i + 1, slides.size());
+    for (int i = 0; i < count; i++) {
+        spdlog::info("exporting slide {} / {}", i + 1, count);
         state.current = i;
         if (i > 0) {
             for (auto& s : uniquePrevious(transitions[i - 1]))
@@ -571,6 +567,39 @@ void slope::Slideshow::exportPDF() {
     }
 
     polyscope::state::userCallback = nullptr;
+}
+
+void slope::Slideshow::exportWeb() {
+    if (!Options::OutsideProject.empty()) {
+        spdlog::error("[web] only the project folder {} goes in the page, move these files into it:", Options::ProjectPath);
+        for (const auto& f : Options::OutsideProject)
+            spdlog::error("[web]   {}", f);
+        std::exit(1);
+    }
+    const path work = path(Options::BuildPath) / "web_export" / Options::WebExport;
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    renderStills([&](int) { return work / "poster.png"; }, 1);
+    Latex::CopyImagesTo(work / "latex");
+
+    const std::pair<const char*, std::string> args[] = {
+        {"WORK", work.string()}, {"TARGET", Options::WebExport}, {"TITLE", Options::ProjectName},
+        {"PROJECT", std::filesystem::absolute(Options::ProjectPath).string()}, {"BUILD", Options::BuildPath},
+        {"OUT", std::filesystem::current_path().string()}};
+    std::string cmd = quote(Options::PathToCMAKE);
+    for (const auto& [name, value] : args)
+        cmd += " " + quote(std::string("-D") + name + "=" + value);
+    if (runCommand(cmd + " -P " + quote(Options::WebScripts + "/export.cmake")) != 0)
+        std::exit(1);
+}
+
+void slope::Slideshow::exportPDF() {
+    // /tmp is POSIX only, this is %TEMP% on Windows and /tmp elsewhere
+    const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
+    auto slidePng = [&](int i) {
+        return tmp_dir / ("slope_export_slide_" + std::to_string(i) + ".png");
+    };
+    renderStills(slidePng, (int)slides.size());
 
     const std::string out = Options::ProjectPath + Options::ProjectName + ".pdf";
     std::string cmd = quote(Options::PathToCONVERT);

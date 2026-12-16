@@ -14,8 +14,15 @@ namespace slope {
 // Turns a project path into a string. A relative path is taken from the project data folder.
 // It takes a path and not a string because path::c_str() is a wchar_t* on Windows.
 inline std::string formatPath(const path& p) {
-    if (p.is_absolute()) return p.string();
-    return Options::ProjectDataPath + p.string();
+    const std::string full = p.is_absolute() ? p.string() : Options::ProjectDataPath + p.string();
+    if (!Options::WebExport.empty() && std::filesystem::is_regular_file(full)) {
+        auto in = [&](const std::string& dir) {
+            return *std::filesystem::absolute(full).lexically_normal().lexically_relative(std::filesystem::absolute(dir).lexically_normal()).begin() != "..";
+        };
+        if (!in(Options::ProjectPath) && !in(Options::CachePath) && !in(Options::ShaderPath))
+            Options::OutsideProject.insert(full);
+    }
+    return full;
 }
 
 // Cleans a folder path and ends it with a separator, because Options paths are followed by file names.

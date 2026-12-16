@@ -1,11 +1,5 @@
-# Browser build, configured with "emcmake cmake". It swaps what has no browser
-# version, the rest of slope builds as it is.
-#
-#   emcmake cmake -S . -B <dir> -DBUILD_SLOPE_EXAMPLES=ON -DSLOPE_NATIVE_BUILD=<native dir>
-#   cmake --build <dir> --target tangent_plane_web
-#
-# A deck's latex is rendered by its native program, since no latex runs in a browser.
-set(SLOPE_NATIVE_BUILD "" CACHE PATH "native build dir holding the same decks, for their latex images")
+# Browser build, configured by a deck's --export_web (web/export.cmake). It swaps
+# what has no browser version, the rest of slope builds as it is.
 
 set(SLOPE_WEB_DIR ${PROJECT_SOURCE_DIR}/web CACHE INTERNAL "")
 
@@ -17,7 +11,9 @@ foreach(_d ${_dirs})
   set_property(DIRECTORY ${_d} APPEND PROPERTY COMPILE_OPTIONS -fwasm-exceptions -msimd128
                "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdlib>")
   set_property(DIRECTORY ${_d} APPEND PROPERTY INCLUDE_DIRECTORIES ${SLOPE_WEB_DIR}/include)
-  set_property(DIRECTORY ${_d} APPEND PROPERTY LINK_OPTIONS -fwasm-exceptions)
+  set_property(DIRECTORY ${_d} APPEND PROPERTY LINK_OPTIONS -fwasm-exceptions
+               -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB
+               -sSTACK_SIZE=4MB -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS)
 endforeach()
 
 add_library(glad INTERFACE)
@@ -76,46 +72,3 @@ add_library(OpenGL::GL INTERFACE IMPORTED GLOBAL)
 # one thread, so a project asking for OpenMP gets its pragmas ignored
 set(OpenMP_CXX_FLAGS "-Wno-unknown-pragmas" CACHE INTERNAL "")
 set(OpenMP_CXX_LIB_NAMES "" CACHE INTERNAL "")
-
-# Makes <target>_web, a folder <target>_web/ holding index.html and what it loads.
-# Files the deck reads outside its own folder are given after it.
-function(slope_web_deck target project)
-  get_filename_component(project ${project} ABSOLUTE)
-  if (NOT SLOPE_NATIVE_BUILD)
-    message(STATUS "web: set SLOPE_NATIVE_BUILD to get ${target}_web")
-    return()
-  endif()
-  set(out ${CMAKE_BINARY_DIR}/${target}_web)
-  set(cache ${CMAKE_BINARY_DIR}/web_assets/${target})
-  file(MAKE_DIRECTORY ${out} ${cache})
-  set(SLOPE_WEB_TITLE ${target})
-  configure_file(${SLOPE_WEB_DIR}/shell.html ${CMAKE_BINARY_DIR}/web_assets/${target}.html @ONLY)
-
-  add_custom_target(${target}_web_assets
-    COMMAND ${CMAKE_COMMAND} -E rm -rf ${cache}
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${cache}
-    COMMAND ${SLOPE_NATIVE_BUILD}/${target} --project_path ${project} --web_assets ${cache}
-    WORKING_DIRECTORY ${project}
-    COMMENT "Rendering the latex of ${target}"
-    VERBATIM)
-  add_dependencies(${target} ${target}_web_assets)
-  set_target_properties(${target} PROPERTIES
-    OUTPUT_NAME index SUFFIX .html RUNTIME_OUTPUT_DIRECTORY ${out}
-    LINK_DEPENDS "${CMAKE_BINARY_DIR}/web_assets/${target}.html")
-  target_link_options(${target} PRIVATE
-    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
-    -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=4MB -sFORCE_FILESYSTEM=1
-    --shell-file ${CMAKE_BINARY_DIR}/web_assets/${target}.html
-    "SHELL:--exclude-file *.mp4" # video: needs ffmpeg
-    "SHELL:--preload-file ${project}@/deck"
-    "SHELL:--preload-file ${cache}@/slope_cache"
-    "SHELL:--preload-file ${SLOPE_WEB_DIR}/../src/shaders@/slope/shaders"
-    "SHELL:--preload-file ${CMAKE_BINARY_DIR}/slope_queries@/slope/queries")
-  foreach(f ${ARGN})
-    get_filename_component(f ${f} ABSOLUTE)
-    file(RELATIVE_PATH rel ${project} ${f})
-    get_filename_component(at /deck/${rel} ABSOLUTE)
-    target_link_options(${target} PRIVATE "SHELL:--preload-file ${f}@${at}")
-  endforeach()
-  add_custom_target(${target}_web DEPENDS ${target})
-endfunction()

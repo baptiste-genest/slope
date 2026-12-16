@@ -87,7 +87,7 @@ endif()
 set(SLOPE_SHADER_PATH "${PROJECT_SOURCE_DIR}/src/shaders/" CACHE PATH
     "Directory the shader stdlib (#include <...>) is read from")
 
-if (EMSCRIPTEN) # where slope_web_deck puts them
+if (EMSCRIPTEN) # where web/pack.mjs puts them
   set(SLOPE_SHADER_PATH "/slope/shaders/")
 endif()
 

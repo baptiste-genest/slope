@@ -3,62 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>@SLOPE_WEB_TITLE@</title>
+<title>@TITLE@</title>
 <style>
-html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
-canvas { display: block; outline: none; }
-#load { position: fixed; inset: 0; display: grid; place-content: center; gap: 12px;
-        background: #fff; color: #444; font: 15px system-ui, sans-serif; text-align: center; }
-#load progress { width: 240px; }
-#bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 4px; opacity: 0; transition: opacity .2s; }
-#bar.on.awake { opacity: .75; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; outline: none; width: 100vw !important; height: 100vh !important; }
+#cover { position: fixed; inset: 0; width: 100%; padding: 0; border: 0; cursor: pointer; display: grid;
+         place-items: center; background: #000 url("@POSTER@") center / contain no-repeat; }
+#cover span { min-width: 72px; height: 72px; box-sizing: border-box; padding: 0 22px; border-radius: 36px; display: grid;
+              place-items: center; background: #000a; color: #fff; font: 16px system-ui, sans-serif; }
+#cover:hover span, #cover:focus-visible span { background: #000d; }
+#cover svg { width: 28px; height: 28px; fill: #fff; margin-left: 4px; }
+#bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; display: flex; gap: 4px; opacity: 0;
+       pointer-events: none; transition: opacity .2s; }
+#bar.awake { opacity: .75; pointer-events: auto; }
 #bar button { width: 40px; height: 40px; border: 0; border-radius: 6px; background: #333; color: #fff;
               font-size: 18px; cursor: pointer; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-<div id="load"><span id="status">Loading</span><progress id="progress" max="1" value="0"></progress></div>
+<button id="cover" aria-label="Start the presentation"><span id="status"><svg viewBox="0 0 24 24"><path d="M4 2l18 10L4 22z"/></svg></span></button>
 <div id="bar">
   <button data-key="ArrowLeft" data-code="37" aria-label="Previous slide">&#8592;</button>
   <button data-key="ArrowRight" data-code="39" aria-label="Next slide">&#8594;</button>
   <button id="full" aria-label="Full screen">&#9974;</button>
 </div>
+<script id="pack" type="application/octet-stream">@PACK@</script>
 <script>
-const canvas = document.getElementById('canvas');
-const load = document.getElementById('load'), bar = document.getElementById('bar');
-const fail = text => { load.style.display = ''; document.getElementById('status').textContent = text;
-                       document.getElementById('progress').hidden = true; };
-var Module = {
-  canvas,
-  arguments: ['--project_path', '/deck', '--resolution', innerWidth + 'x' + innerHeight],
-  setStatus(text) {
-    const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
-    if (m) document.getElementById('progress').value = m[1] / m[2];
-  },
-  slopeReady() { load.style.display = 'none'; bar.classList.add('on'); },
-  onAbort(what) { fail('This presentation could not start: ' + what); }
+const PARTS = @PARTS@;
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), cover = $('cover'), bar = $('bar');
+let missing = '', playing = false;
+const say = text => { $('status').textContent = text; };
+const fail = why => {
+  cover.style.display = '';
+  say('This presentation stopped: ' + why + (missing ? ' (last file not found: ' + missing + ')' : ''));
 };
-if (!document.createElement('canvas').getContext('webgl2')) fail('This presentation needs a browser with WebGL 2.');
+var Module;
+
+// the compressed deck, from the page itself or from the files next to it
+function packed() {
+  if (!PARTS.length)
+    return fetch('data:application/octet-stream;base64,' + $('pack').textContent).then(r => r.body);
+  const total = PARTS.reduce((s, p) => s + p[1], 0);
+  let i = 0, got = 0, reader = null;
+  return new ReadableStream({
+    async pull(to) {
+      for (;;) {
+        if (!reader) {
+          if (i === PARTS.length) return to.close();
+          const r = await fetch(PARTS[i++][0]);
+          if (!r.ok) throw new Error(r.url + ' is missing');
+          reader = r.body.getReader();
+        }
+        const { done, value } = await reader.read();
+        if (done) { reader = null; continue; }
+        got += value.length;
+        say('Loading ' + Math.floor(100 * got / total) + '%');
+        return to.enqueue(value);
+      }
+    }
+  });
+}
+
+async function start() {
+  if (playing) return;
+  playing = true;
+  say('Loading');
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('it needs a browser with WebGL 2');
+  const stream = (await packed()).pipeThrough(new DecompressionStream('gzip'));
+  const all = new Uint8Array(await new Response(stream).arrayBuffer());
+  $('pack').remove();
+  const size = new DataView(all.buffer).getUint32(0, true), base = 4 + size;
+  const deck = JSON.parse(new TextDecoder().decode(all.subarray(4, base)));
+  const part = {};
+  for (const [at, from, to] of deck.files) part[at] = all.subarray(base + from, base + to);
+
+  Module = {
+    canvas,
+    instantiateWasm(imports, done) {
+      WebAssembly.instantiate(part.wasm, imports).then(r => done(r.instance, r.module), e => fail(e.message));
+      return {};
+    },
+    thisProgram: '/slope/deck',
+    arguments: ['--project_path', '/deck'],
+    preRun: [() => {
+      const FS = Module.FS;
+      for (const [at] of deck.files)
+        if (at[0] === '/') {
+          FS.mkdirTree(at.slice(0, at.lastIndexOf('/')) || '/');
+          FS.writeFile(at, part[at], { canOwn: true });
+        }
+      FS.chdir('/deck');
+      const open = FS.open;
+      FS.open = (file, ...more) => {
+        try { return open(file, ...more); }
+        catch (e) { if (typeof file === 'string') missing = file; throw e; }
+      };
+    }],
+    slopeReady() { cover.style.display = 'none'; canvas.focus(); },
+    onAbort: fail
+  };
+  const script = document.createElement('script');
+  script.src = URL.createObjectURL(new Blob([part.js], { type: 'text/javascript' }));
+  document.body.append(script);
+}
+cover.onclick = () => start().catch(e => fail(e.message));
+addEventListener('error', e => playing && fail(e.message));
+
+// or the page around an iframe would scroll
+addEventListener('keydown', e => playing && (e.key === ' ' || e.key.startsWith('Arrow')) && e.preventDefault());
+
 // the show reads the keyboard only, so a button presses a key
 for (const b of bar.querySelectorAll('[data-key]'))
   b.onclick = () => {
     const opt = { key: b.dataset.key, code: b.dataset.key, keyCode: +b.dataset.code, which: +b.dataset.code, bubbles: true };
     window.dispatchEvent(new KeyboardEvent('keydown', opt));
     setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', opt)), 80);
-    b.blur();
+    canvas.focus();
   };
 // shown while the pointer moves, they would hide the bottom of a slide
 let asleep;
 for (const e of ['pointermove', 'pointerdown'])
   addEventListener(e, () => {
+    if (!playing) return;
     bar.classList.add('awake');
     clearTimeout(asleep);
     asleep = setTimeout(() => bar.classList.remove('awake'), 1500);
   }, true);
-document.getElementById('full').onclick = () =>
+$('full').hidden = !document.fullscreenEnabled;
+$('full').onclick = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 </script>
-{{{ SCRIPT }}}
 </body>
 </html>
