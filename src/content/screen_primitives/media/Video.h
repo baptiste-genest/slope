@@ -130,6 +130,10 @@ protected:
     int w_ = 0, h_ = 0;
 
 private:
+#ifdef __EMSCRIPTEN__
+    friend VideoInfo probeVideo(const std::string& file);
+    struct GifReader;
+#endif
     struct Frame;
     // One ffmpeg process with its queue. It is defined in the .cpp.
     struct Stream;
@@ -181,6 +185,12 @@ private:
     int64_t total_frames_ = 0;
 
     ImageData tex_;
+#ifdef __EMSCRIPTEN__
+    // Index of the <video> element that plays the clip, -1 before the first draw.
+    int element_ = -1;
+    // Plays a gif, which a <video> cannot.
+    std::shared_ptr<GifReader> gif_;
+#endif
     std::shared_ptr<Stream> stream_;
     // The stream started by a seek. It takes over once it has a frame,
     // so the 250 ms that ffmpeg needs to start is not seen as a freeze.

@@ -6,7 +6,8 @@
 <title>@TITLE@</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-canvas { display: block; outline: none; width: 100vw !important; height: 100vh !important; }
+canvas { position: fixed; inset: 0; margin: auto; outline: none; width: min(100vw, 100vh * var(--ratio, 1.7778)) !important;
+         height: min(100vh, 100vw / var(--ratio, 1.7778)) !important; }
 #cover { position: fixed; inset: 0; width: 100%; padding: 0; border: 0; cursor: pointer; display: grid;
          place-items: center; background: #000 url("@POSTER@") center / contain no-repeat; }
 #cover span { min-width: 72px; height: 72px; box-sizing: border-box; padding: 0 22px; border-radius: 36px; display: grid;
@@ -33,13 +34,18 @@ canvas { display: block; outline: none; width: 100vw !important; height: 100vh !
 const PARTS = @PARTS@;
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), cover = $('cover'), bar = $('bar');
-let missing = '', playing = false;
+let missing = '', playing = false, ready = false;
 const say = text => { $('status').textContent = text; };
 const fail = why => {
   cover.style.display = '';
   say('This presentation stopped: ' + why + (missing ? ' (last file not found: ' + missing + ')' : ''));
 };
 var Module;
+// what() of a C++ exception
+const reason = e => {
+  try { return Module.getExceptionMessage(e)[1] || e.message; }
+  catch { return e?.message ?? String(e); }
+};
 
 // the compressed deck, from the page itself or from the files next to it
 function packed() {
@@ -79,8 +85,17 @@ async function start() {
   const part = {};
   for (const [at, from, to] of deck.files) part[at] = all.subarray(base + from, base + to);
 
+  // opened first, the deck needs their size as it loads
+  const videos = {};
+  await Promise.all(deck.files.filter(f => /\.(mp4|mov|webm)$/i.test(f[0])).map(([at]) => new Promise(ok => {
+    const v = videos[at] = document.createElement('video');
+    v.onloadedmetadata = v.onerror = ok;
+    v.src = URL.createObjectURL(new Blob([part[at]], { type: /webm$/i.test(at) ? 'video/webm' : 'video/mp4' }));
+  })));
+
   Module = {
     canvas,
+    videos,
     instantiateWasm(imports, done) {
       WebAssembly.instantiate(part.wasm, imports).then(r => done(r.instance, r.module), e => fail(e.message));
       return {};
@@ -98,10 +113,10 @@ async function start() {
       const open = FS.open;
       FS.open = (file, ...more) => {
         try { return open(file, ...more); }
-        catch (e) { if (typeof file === 'string') missing = file; throw e; }
+        catch (e) { if (typeof file === 'string' && !file.endsWith('.ini')) missing = file; throw e; }
       };
     }],
-    slopeReady() { cover.style.display = 'none'; canvas.focus(); },
+    slopeReady() { ready = true; cover.style.display = 'none'; canvas.focus(); },
     onAbort: fail
   };
   const script = document.createElement('script');
@@ -109,7 +124,8 @@ async function start() {
   document.body.append(script);
 }
 cover.onclick = () => start().catch(e => fail(e.message));
-addEventListener('error', e => playing && fail(e.message));
+addEventListener('error', e => playing && fail(e.error ? reason(e.error) : e.message));
+addEventListener('unhandledrejection', e => playing && !ready && fail(reason(e.reason)));
 
 // or the page around an iframe would scroll
 addEventListener('keydown', e => playing && (e.key === ' ' || e.key.startsWith('Arrow')) && e.preventDefault());

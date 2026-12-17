@@ -37,6 +37,8 @@ struct Options {
     static std::string WebExport;
     /// Files of the deck found outside the project folder, --export_web refuses them
     static std::set<std::string> OutsideProject;
+    /// What the page will not show, told once it is written
+    static std::set<std::string> WebProblems;
     /// Build folder of the program, and what --export_web runs
     static std::string BuildPath, PathToCMAKE, WebScripts;
 

@@ -114,3 +114,26 @@ index 5eb8e91..15b6ad8 100644
        } 
  
        void main() {
+diff --git a/src/pick.cpp b/src/pick.cpp
+--- a/src/pick.cpp
++++ b/src/pick.cpp
+@@ -18,6 +18,9 @@
+ 
+ PickResult pickAtBufferInds(glm::ivec2 bufferInds) {
+   PickResult result;
++#ifdef __EMSCRIPTEN__
++  return result; // a miss, WebGL cannot read the depth buffer back
++#endif
+ 
+   // Query the pick buffer
+   // (this necessarily renders to pickFrameBuffer)
+@@ -213,6 +216,9 @@
+ std::pair<Structure*, uint64_t> pickAtBufferCoords(int xPos, int yPos) { return evaluatePickQuery(xPos, yPos); }
+ 
+ std::tuple<Structure*, Quantity*, uint64_t> evaluatePickQueryFull(int xPos, int yPos) {
++#ifdef __EMSCRIPTEN__
++  return {nullptr, nullptr, 0}; // the pick shaders take arrays as vertex inputs, WebGL refuses them
++#endif
+ 
+   // NOTE: hack used for debugging: if xPos == yPos == -1 we do a pick render but do not query the value.
+ 

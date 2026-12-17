@@ -49,3 +49,6 @@ add_test(NAME deck_groups COMMAND test_deck_groups)
 add_executable(test_deck_arrow_replace test_deck_arrow_replace.cpp)
 target_link_libraries(test_deck_arrow_replace PRIVATE slope)
 add_test(NAME deck_arrow_replace COMMAND test_deck_arrow_replace)
+
+add_executable(test_web_glsl test_web_glsl.cpp)
+add_test(NAME web_glsl COMMAND test_web_glsl)

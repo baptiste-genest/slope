@@ -8,6 +8,8 @@ namespace slope {
 
 WebcamPtr Webcam::Add(const std::string& device, int w, int h, int fps,
                       const std::string& input_format) {
+    if (!Options::WebExport.empty())
+        Options::WebProblems.insert("webcam " + device);
     VideoInfo info;
     info.width = w;
     info.height = h;

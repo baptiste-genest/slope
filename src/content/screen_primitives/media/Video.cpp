@@ -36,6 +36,45 @@
 #include <unistd.h>
 #endif
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+// its gif part reads one frame at a time, which only the implementation gives
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_GIF
+#include "extern/stb_image.h"
+// No ffmpeg in a page, the browser decodes. web/shell.html opened the files, each Video plays its own <video>.
+EM_JS(void, slope_video_probe, (const char* file, double* out), {
+    const v = Module.videos[UTF8ToString(file)];
+    if (v && v.videoWidth) HEAPF64.set([v.videoWidth, v.videoHeight, v.duration], out >> 3);
+});
+EM_JS(int, slope_video_open, (const char* file, int loop), {
+    const v = document.createElement('video');
+    v.muted = v.playsInline = true; // a page may not start a video with sound
+    v.preload = 'auto';
+    v.loop = !!loop;
+    v.src = Module.videos[UTF8ToString(file)].src;
+    return (Module.playing ||= []).push(v) - 1;
+});
+// true once the clip is over
+EM_JS(int, slope_video_frame, (int id, int texture, int play, double speed), {
+    const v = Module.playing[id];
+    if (speed > 0) v.playbackRate = Math.min(Math.max(speed, 0.0625), 16);
+    if (!play || speed <= 0) v.pause();
+    else if (v.paused && !v.ended) v.play().catch(() => {});
+    if (v.readyState >= 2 && !v.seeking && v.shownTime !== v.currentTime) {
+        v.shownTime = v.currentTime;
+        GLctx.bindTexture(GLctx.TEXTURE_2D, GL.textures[texture]);
+        GLctx.texImage2D(GLctx.TEXTURE_2D, 0, GLctx.RGBA, GLctx.RGBA, GLctx.UNSIGNED_BYTE, v);
+    }
+    return v.ended ? 1 : 0;
+});
+EM_JS(void, slope_video_rewind, (int id), {
+    Module.playing[id].pause();
+    Module.playing[id].currentTime = 0;
+});
+#endif
+
 namespace slope {
 
 size_t Video::MemoryBudget = 96u << 20;
@@ -267,12 +306,119 @@ double parseRate(const std::string& s) {
 
 bool sane(const std::string& v) { return !v.empty() && v != "N/A" && v != "0/0"; }
 
+bool hasExtension(const std::string& file, std::initializer_list<const char*> list) {
+    std::string e = path(file).extension().string();
+    for (char& c : e)
+        c = char(std::tolower((unsigned char)c));
+    return std::find(list.begin(), list.end(), e) != list.end();
+}
+
 } // namespace
+
+#ifdef __EMSCRIPTEN__
+// A <video> plays no gif, so frames are decoded here, one at a time.
+struct Video::GifReader {
+    std::vector<unsigned char> file;
+    std::vector<double> ends; // when each frame is over, in seconds
+    int width = 0, height = 0;
+    int shown = -1;
+    stbi__context in{};
+    stbi__gif gif{};
+
+    explicit GifReader(const std::string& name) {
+        std::ifstream f(name, std::ios::binary);
+        file.assign(std::istreambuf_iterator<char>(f), {});
+        scan();
+    }
+    GifReader(const GifReader&) = delete;
+    ~GifReader() { rewind(); }
+
+    int byte(size_t i) const { return i < file.size() ? file[i] : 0; }
+    int word(size_t i) const { return byte(i) | byte(i + 1) << 8; }
+    static size_t table(int flags) { return flags & 0x80 ? size_t(3) << ((flags & 7) + 1) : 0; }
+
+    // walks the blocks for the size and the delays, without decoding
+    void scan() {
+        if (file.size() < 13 || std::memcmp(file.data(), "GIF8", 4) != 0) return;
+        width = word(6);
+        height = word(8);
+        size_t i = 13 + table(byte(10));
+        double delay = 0, end = 0;
+        while (i < file.size()) {
+            const int tag = byte(i++);
+            if (tag == 0x21) {
+                if (byte(i++) == 0xF9) delay = word(i + 2) / 100.;
+            } else if (tag == 0x2C) {
+                i += 9 + table(byte(i + 8)) + 1;
+                ends.push_back(end += delay < 0.02 ? 0.1 : delay); // as ffmpeg and browsers do
+            } else
+                break;
+            while (const int n = byte(i++))
+                i += n;
+        }
+    }
+
+    void rewind() {
+        STBI_FREE(gif.out);
+        STBI_FREE(gif.background);
+        STBI_FREE(gif.history);
+        gif = {};
+        shown = -1;
+    }
+
+    // Frames marked 2 are erased, stb_image puts back what was under them. Those marked 3 it does right.
+    void undoFrame() {
+        if (((gif.eflags >> 2) & 7) != 2) return;
+        for (int i = 0; i < width * height; ++i)
+            if (gif.history[i]) std::memset(gif.out + 4 * i, 0, 4);
+        gif.eflags &= ~0x1C;
+    }
+
+    // pixels of the frame at that time, null when they are already in the texture
+    const unsigned char* at(double time) {
+        const int want = std::min(int(std::upper_bound(ends.begin(), ends.end(), time) - ends.begin()), int(ends.size()) - 1);
+        if (want == shown) return nullptr;
+        if (want < shown) rewind();
+        const unsigned char* px = nullptr;
+        while (shown < want) {
+            if (shown < 0) stbi__start_mem(&in, file.data(), int(file.size()));
+            else undoFrame();
+            int comp = 0;
+            px = stbi__gif_load_next(&in, &gif, &comp, 4, nullptr);
+            if (!px || px == (const unsigned char*)&in) {
+                ends.resize(std::max(shown + 1, 1)); // a damaged end, what was read keeps playing
+                return nullptr;
+            }
+            ++shown;
+        }
+        return px;
+    }
+};
+#endif
 
 // probing
 // both durations, matroska leaves the stream one at N/A
 VideoInfo probeVideo(const std::string& file) {
     VideoInfo info;
+#ifdef __EMSCRIPTEN__
+    if (hasExtension(file, {".gif"})) {
+        const Video::GifReader gif(file);
+        if (gif.ends.empty()) return info;
+        info.width = gif.width;
+        info.height = gif.height;
+        info.nb_frames = int64_t(gif.ends.size());
+        info.duration = gif.ends.back();
+        info.fps = double(info.nb_frames) / info.duration;
+        return info;
+    }
+    double v[3] = {0, 0, 0};
+    slope_video_probe(file.c_str(), v);
+    info.width = int(v[0]);
+    info.height = int(v[1]);
+    info.duration = v[2];
+    info.fps = 30; // the browser does not tell, and plays by time and not by frame
+    return info;
+#endif
     std::string raw = runCapture({Options::PathToFFPROBE, "-v", "error", "-select_streams", "v:0",
                                   "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,duration,nb_frames",
                                   "-show_entries", "format=duration",
@@ -363,6 +509,15 @@ static std::shared_ptr<T> probeAndBuild(const std::string& file, int decode_widt
     std::string path = formatPath(file);
     VideoInfo info = probeVideo(path);
 
+    if (!Options::WebExport.empty() && !hasExtension(path, {".mp4", ".mov", ".webm", ".gif"}))
+        Options::WebProblems.insert("video " + path + ", a browser plays mp4, webm and gif");
+#ifdef __EMSCRIPTEN__
+    // one missing clip must not stop a published deck
+    if (!info.valid()) {
+        spdlog::error("[video] this browser cannot play {}", path);
+        return NewPrimitive<T>(path, info, 0, 0, loop, autoplay);
+    }
+#endif
     if (!info.valid())
         throw std::runtime_error("[video] \"" + path + "\" is missing or has no video stream "
                                                        "(read with " +
@@ -440,6 +595,10 @@ void Video::killStream(const std::shared_ptr<Stream>& s) {
 }
 
 void Video::closeStream() {
+#ifdef __EMSCRIPTEN__
+    if (element_ >= 0)
+        slope_video_rewind(element_);
+#endif
     killStream(stream_);
     killStream(warm_);
     stream_.reset();
@@ -699,6 +858,23 @@ int64_t Video::wantedFrame(const TimeObject& t) {
 }
 
 void Video::sync(const TimeObject& t) {
+#ifdef __EMSCRIPTEN__
+    if (!hasTimeline()) return; // no camera in a page
+    if (hasExtension(path_, {".gif"})) {
+        if (!gif_) gif_ = std::make_shared<GifReader>(path_);
+        wantedFrame(t); // moves media_time_
+        finished_ = !loop_ && media_time_ >= info_.duration;
+        if (const unsigned char* px = gif_->at(loop_ ? std::fmod(media_time_, info_.duration) : media_time_)) {
+            glBindTexture(GL_TEXTURE_2D, tex_.texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, gif_->width, gif_->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        }
+        return;
+    }
+    if (element_ < 0)
+        element_ = slope_video_open(path_.c_str(), loop_);
+    finished_ = slope_video_frame(element_, int(tex_.texture), playing_, double(speed()));
+    return;
+#endif
     const int64_t want = wantedFrame(t);
     // a live source is started from its first frame, there is nothing to seek to
     const int64_t start = hasTimeline() ? want : 0;

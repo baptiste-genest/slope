@@ -36,6 +36,7 @@ int Options::RecordFPS = 30;
 double Options::RecordDwell = 2.0;
 std::string Options::WebExport;
 std::set<std::string> Options::OutsideProject;
+std::set<std::string> Options::WebProblems;
 std::string Options::BuildPath = "@CMAKE_BINARY_DIR@";
 std::string Options::PathToCMAKE = "@CMAKE_COMMAND@";
 std::string Options::WebScripts = "@PROJECT_SOURCE_DIR@/web";

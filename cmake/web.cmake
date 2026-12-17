@@ -10,10 +10,13 @@ foreach(_d ${_dirs})
   # fmt calls malloc without declaring it, which only libc++ minds
   set_property(DIRECTORY ${_d} APPEND PROPERTY COMPILE_OPTIONS -fwasm-exceptions -msimd128
                "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdlib>")
+  # recent Clang rejects the consteval format strings of fmt 10 (spdlog bundles it) and 11
+  set_property(DIRECTORY ${_d} APPEND PROPERTY COMPILE_DEFINITIONS FMT_CONSTEVAL= FMT_USE_CONSTEVAL=0)
   set_property(DIRECTORY ${_d} APPEND PROPERTY INCLUDE_DIRECTORIES ${SLOPE_WEB_DIR}/include)
   set_property(DIRECTORY ${_d} APPEND PROPERTY LINK_OPTIONS -fwasm-exceptions
                -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB
-               -sSTACK_SIZE=4MB -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS)
+               -sSTACK_SIZE=4MB -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,getExceptionMessage
+               -sEXPORT_EXCEPTION_HANDLING_HELPERS=1)
 endforeach()
 
 add_library(glad INTERFACE)

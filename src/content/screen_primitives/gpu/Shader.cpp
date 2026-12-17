@@ -24,8 +24,8 @@
 #endif
 #ifdef __EMSCRIPTEN__
 #include <GLES3/gl3.h>
-#include "web_glsl.h"
 #endif
+#include "../web/include/web_glsl.h"
 
 namespace slope {
 
@@ -621,7 +621,10 @@ std::vector<std::string> splitLines(const std::string& src) {
 std::string resolveInclude(const std::string& target, const path& dir, bool bank_only) {
     std::error_code ec;
     auto tryPath = [&ec](const path& p) -> std::string {
-        return std::filesystem::exists(p, ec) ? p.string() : std::string();
+        if (!std::filesystem::exists(p, ec))
+            return {};
+        formatPath(std::filesystem::absolute(p)); // only so --export_web sees the file
+        return p.string();
     };
     if (path(target).is_absolute())
         return tryPath(target);
@@ -810,13 +813,37 @@ SLGLuint compileStage(SLGLenum type, const std::string& src, const char* label,
         g.GetShaderInfoLog(s, len, nullptr, log.data());
         // surfaced to the terminal so a live shader edit that fails to compile
         // is visible immediately (the slide keeps the last good program)
-        fprintf(stderr, "[shader] %s compile failed:\n%s\n", label, log.c_str());
+        if (label)
+            fprintf(stderr, "[shader] %s compile failed:\n%s\n", label, log.c_str());
         if (log_out) *log_out = log;
         g.DeleteShader(s);
         return 0;
     }
     return s;
 }
+
+#ifndef __EMSCRIPTEN__
+// WebGL is stricter than desktop GL, so --export_web also compiles each shader by its rules
+void checkForWeb(const std::string& frag, const std::string& name, const std::vector<std::string>& units) {
+    static const bool able = compileStage(SL_FRAGMENT_SHADER, webglsl::toES("void main() {}"), nullptr) != 0;
+    if (!able) {
+        Options::WebProblems.insert("this graphics driver cannot check the shaders for a browser, look at each in the page");
+        return;
+    }
+    const std::string es = webglsl::toES(frag);
+    std::string log;
+    if (const SLGLuint s = compileStage(SL_FRAGMENT_SHADER, es, nullptr, &log))
+        gl().DeleteShader(s);
+    else
+        for (size_t u = 0; units.size() > 1 && u < units.size(); ++u)
+            log += "[" + std::to_string(u) + "] " + units[u] + "\n";
+    // drivers let this one through
+    if (std::regex_search(es, std::regex(R"(\bfragColor\s*\[\s*[A-Za-z_])")))
+        log += "fragColor[i] needs a constant i, fill a local vec4 and copy it at the end\n";
+    if (!log.empty())
+        Options::WebProblems.insert("shader " + name + "\n" + log);
+}
+#endif
 
 // load an image file into a GL texture (flipped to y-up, so texture(iChannelN,
 // uv) with uv.y=0 samples the bottom row, like ShaderToy)
@@ -1654,6 +1681,11 @@ void Shader::recompile() {
     const std::string frag = complete
                                  ? X.source
                                  : (versionLine() + std::string(kFragPreludeBody) + keyframeDefines() + kLineReset + X.source);
+
+#ifndef __EMSCRIPTEN__
+    if (!Options::WebExport.empty())
+        checkForWeb(frag, self, source_units);
+#endif
 
     // an SSBO shader on a context that cannot offer 430 would fail to compile
     // name the real cause before the confusing "unexpected buffer" error

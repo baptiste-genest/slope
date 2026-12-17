@@ -44,10 +44,11 @@ inline std::string floatLiterals(const std::string& in) {
     const std::regex more(R"(,\s*(\w+)\s*(?=[,=\[]|$))");
     for (std::sregex_iterator m(rest.begin(), rest.end(), more); m != e; ++m) ints.insert((*m)[1]);
   }
-  // functions taking one
+  // functions taking one, only their arguments are left alone
+  std::set<std::string> takesInt;
   const std::regex fn(R"(\b\w+\s+(\w+)\s*\(([^(){};]*)\)\s*[{;])");
   for (std::sregex_iterator it(s.begin(), s.end(), fn), e; it != e; ++it)
-    if (const std::string args = (*it)[2]; std::regex_search(args, std::regex(type))) ints.insert((*it)[1]);
+    if (const std::string args = (*it)[2]; std::regex_search(args, std::regex(type))) takesInt.insert((*it)[1]);
 
   auto isId = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
   const std::regex intFn("^\\s*(?:const\\s+)?" + type + R"(\s+\w+\s*\()");
@@ -78,7 +79,13 @@ inline std::string floatLiterals(const std::string& in) {
         while (l < st.size() && isId(st[l])) l++;
         const std::string id = st.substr(k, l - k);
         integer |= ints.count(id) > 0 || (id == "return" && returnsInt);
-        res += id;
+        if (takesInt.count(id) && st[std::min(st.find_first_not_of(" \t\n", l), st.size() - 1)] == '(')
+          for (int open = 0; l < st.size();) {
+            const char c = st[l++];
+            open += (c == '(') - (c == ')');
+            if (c == ')' && open == 0) break;
+          }
+        res += st.substr(k, l - k);
         k = l;
       } else if (std::isdigit((unsigned char)st[k]) ||
                  (st[k] == '.' && k + 1 < st.size() && std::isdigit((unsigned char)st[k + 1]))) {

@@ -19,10 +19,11 @@ const addFolder = (at, dir, skip = () => false) => {
   }
 };
 
-// the whole project, but hidden files, videos (they need ffmpeg), builds and what was exported before
-const left = [path.dirname(build), out + '.html', out + '_web', path.join(project, title + '.pdf')].map(f => path.resolve(f));
+// the whole project, but hidden files, videos no browser plays, builds and what was exported before
+const left = [path.dirname(build), out + '.html', out + '_web', path.join(project, title + '.pdf'),
+              path.join(project, title + '.mp4')].map(f => path.resolve(f));
 addFolder('/deck', project, (src, name) =>
-  name[0] === '.' || name === 'imgui.ini' || /\.(mp4|mov|mkv|webm|avi)$/i.test(name) || left.includes(src));
+  name[0] === '.' || name === 'imgui.ini' || /\.(mkv|avi)$/i.test(name) || left.includes(src));
 const listed = pack.map(({ src, size }) => [size, path.relative(project, src)]).sort((a, b) => b[0] - a[0]);
 addFolder('/slope/slope_cache', latex);
 addFolder('/slope/shaders', path.join(here, '../src/shaders'));

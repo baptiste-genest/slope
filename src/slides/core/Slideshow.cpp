@@ -355,6 +355,7 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
         display_slide_number = false;
 #ifdef __EMSCRIPTEN__
     display_reload_errors = false; // they are for the author, the console still has them
+    polyscope::options::displayMessagePopups = false; // its popups run their own loop, which hangs a page
 #endif
 
     slope::Options::ProjectName = project_name;
@@ -448,23 +449,11 @@ void slope::Slideshow::goToSlide(int slide_nb) {
 }
 
 #ifdef __EMSCRIPTEN__
-static void fitWindowToPage() {
-    const double w = EM_ASM_INT({ return innerWidth; }), h = EM_ASM_INT({ return innerHeight; });
-    if (w < 1 || h < 1)
-        return;
-    // fonts are in pixels, so a small page gets the same picture shrunk and not larger text
-    const double scale = std::max(slope::Options::ScreenResolutionWidth / w, slope::Options::ScreenResolutionHeight / h);
-    glfwSetWindowSize(glfwGetCurrentContext(), (int)std::round(w * scale), (int)std::round(h * scale));
-}
-
 // a page owns the loop and calls back once per frame, so this never returns
 static void runInPage() {
-    fitWindowToPage();
-    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, false,
-                                   [](int, const EmscriptenUiEvent*, void*) {
-                                       fitWindowToPage();
-                                       return EM_BOOL(false);
-                                   });
+    // always drawn at the deck's resolution, web/shell.html scales the picture to the page
+    EM_ASM({ document.body.style.setProperty('--ratio', $0); },
+           double(slope::Options::ScreenResolutionWidth) / slope::Options::ScreenResolutionHeight);
     emscripten_set_main_loop([] {
         polyscope::frameTick();
         static bool first = true;
@@ -563,23 +552,31 @@ void slope::Slideshow::renderStills(const std::function<path(int)>& slidePng, in
                 s->enable();
         }
         slides[i].setCam();
-        polyscope::screenshot(slidePng(i).string(), opts);
+        if (const path png = slidePng(i); png.empty())
+            polyscope::screenshotToBuffer(opts);
+        else
+            polyscope::screenshot(png.string(), opts);
     }
 
     polyscope::state::userCallback = nullptr;
 }
 
 void slope::Slideshow::exportWeb() {
-    if (!Options::OutsideProject.empty()) {
+    auto refuseOutsideFiles = [] {
+        if (Options::OutsideProject.empty())
+            return;
         spdlog::error("[web] only the project folder {} goes in the page, move these files into it:", Options::ProjectPath);
         for (const auto& f : Options::OutsideProject)
             spdlog::error("[web]   {}", f);
         std::exit(1);
-    }
+    };
+    refuseOutsideFiles();
     const path work = path(Options::BuildPath) / "web_export" / Options::WebExport;
     std::filesystem::remove_all(work);
     std::filesystem::create_directories(work);
-    renderStills([&](int) { return work / "poster.png"; }, 1);
+    // every slide is drawn, a plot only makes the text of its legend then
+    renderStills([&](int i) { return i ? path() : work / "poster.png"; }, (int)slides.size());
+    refuseOutsideFiles(); // those opened while drawing
     Latex::CopyImagesTo(work / "latex");
 
     const std::pair<const char*, std::string> args[] = {
@@ -591,6 +588,10 @@ void slope::Slideshow::exportWeb() {
         cmd += " " + quote(std::string("-D") + name + "=" + value);
     if (runCommand(cmd + " -P " + quote(Options::WebScripts + "/export.cmake")) != 0)
         std::exit(1);
+    if (!Options::WebProblems.empty())
+        spdlog::warn("[web] the page is written, but this will not show in it:");
+    for (const auto& p : Options::WebProblems)
+        spdlog::warn("[web]   {}", p);
 }
 
 void slope::Slideshow::exportPDF() {
