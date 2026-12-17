@@ -52,3 +52,18 @@ add_test(NAME deck_arrow_replace COMMAND test_deck_arrow_replace)
 
 add_executable(test_web_glsl test_web_glsl.cpp)
 add_test(NAME web_glsl COMMAND test_web_glsl)
+
+# an exported page against the native show, in headless Chrome
+add_executable(test_web_deck test_web_deck.cpp)
+target_link_libraries(test_web_deck PRIVATE slope)
+if (NOT EMSCRIPTEN)
+  include(${PROJECT_SOURCE_DIR}/web/find_emsdk.cmake)
+  if (node)
+    add_test(NAME web_export COMMAND ${node} ${CMAKE_CURRENT_SOURCE_DIR}/web_export.mjs
+             $<TARGET_FILE:test_web_deck> ${CMAKE_CURRENT_SOURCE_DIR}/web_deck ${CMAKE_CURRENT_BINARY_DIR}/web_export_test)
+    # the first run builds slope for the browser
+    set_tests_properties(web_export PROPERTIES SKIP_RETURN_CODE 125 TIMEOUT 1800 RUN_SERIAL ON)
+  else()
+    message(STATUS "web_export test left out, it needs Emscripten")
+  endif()
+endif()

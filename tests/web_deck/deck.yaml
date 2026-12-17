@@ -1,0 +1,75 @@
+# Played natively and in a browser by web_export.mjs, which knows the order of
+# the slides. One slide per thing the browser version replaces, nothing here
+# depends on time but the clips and the keyframe.
+snippets: snippets.lua
+
+slides:
+  - frame:
+      - title: Text
+        at: TOP
+      - formula: \int_0^1 x^2 dx = \frac{1}{3}
+        at: [0.3, 0.35]
+      # a small item, an average over the slide would not notice it missing
+      - formula: \varepsilon
+        at: [0.85, 0.8]
+      - formula: \bullet
+        follow: spot
+      - step
+      - keyframe: moved
+
+  - frame:
+      - title: Plot
+        at: TOP
+      - board: fig
+        at: [0.5, 0.55]
+        xrange: [-3, 3]
+        yrange: [-1.5, 1.5]
+      - plot: wave
+        snippet: wave
+        caption: $\sin 2x$
+      - legend: fig
+
+  - frame:
+      - title: Mesh
+        at: TOP
+      - mesh: shape.obj
+        smooth: false
+        color: "#2f7fd1"
+
+  - frame:
+      - title: Points and curve
+        at: TOP
+      - object: cloud
+      - curve: helix
+        u: [0, 12.566]
+        resolution: 200
+        radius: 0.02
+        color: "#d1502f"
+
+  - frame:
+      - title: Vectors
+        at: TOP
+      - object: vectors
+
+  - frame:
+      - title: Shader
+        at: TOP
+      - shader: march.frag
+        at: [0.5, 0.55]
+        resolution: [900, 600]
+        uniforms:
+          shift: {type: float, default: 0.25}
+
+  - frame:
+      - title: Clips
+        at: TOP
+      - gif: loop.gif
+        at: [0.25, 0.55]
+      - video: clip.mp4
+        at: [0.75, 0.55]
+
+  - frame:
+      - title: End
+        at: TOP
+      - formula: a^2 + b^2 = c^2
+        at: [0.5, 0.5]
