@@ -1,0 +1,105 @@
+# The web export on the systems it is not developed on. Started by hand, it
+# installs Emscripten and builds slope twice.
+name: Web export
+
+on:
+  workflow_dispatch:
+
+env:
+  EMSDK_VERSION: 7.0.5
+  MESA_VERSION: 26.3.1
+  MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+
+jobs:
+  export:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LaTeX (pdflatex)
+        uses: TeX-Live/setup-texlive-action@v4
+        with:
+          packages: |
+            scheme-basic
+            preview
+            varwidth
+            amsmath
+            amsfonts
+            xcolor
+            url
+            aligned-overset
+            mathtools
+            ragged2e
+            booktabs
+
+      - name: Install macOS deps
+        if: runner.os == 'macOS'
+        run: brew install imagemagick ghostscript
+
+      - name: Install Windows deps
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install imagemagick ghostscript ffmpeg -y
+          find "/c/Program Files" -name policy.xml -path '*ImageMagick*' 2>/dev/null | while read -r p; do
+            sed -i 's/rights="none" pattern="PDF"/rights="read|write" pattern="PDF"/' "$p" || true
+          done || true
+
+      - name: Install Emscripten
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          python3 emsdk.py install $EMSDK_VERSION || python emsdk.py install $EMSDK_VERSION
+          python3 emsdk.py activate $EMSDK_VERSION || python emsdk.py activate $EMSDK_VERSION
+          echo "EMSDK=$RUNNER_TEMP/emsdk" >> "$GITHUB_ENV"
+
+      - name: Configure
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SLOPE_TESTS=ON
+
+      # the runners of macOS have no OpenGL, so the show itself cannot run there
+      - name: Build for the browser and pack (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p work/latex out
+          magick -size 1920x1080 xc:white work/poster.png
+          cmake -DWORK=$PWD/work -DTARGET=test_web_deck -DTITLE=web_deck -DPROJECT=$PWD/tests/web_deck/ \
+                -DBUILD=$PWD/build -DOUT=$PWD/out -P web/export.cmake || { tail -60 work/build.log; exit 1; }
+          test -s out/test_web_deck.html
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --build build --config Release --target test_web_deck --parallel 4
+
+      # those of Windows neither, Mesa draws in software
+      - name: Install Mesa (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/mesa3d-$MESA_VERSION-release-msvc.7z
+          echo "$MESA_SHA256  mesa.7z" | sha256sum -c
+          7z x mesa.7z -omesa > /dev/null
+          cp mesa/x64/*.dll build/tests/Release/
+
+      - name: Web export test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ctest --test-dir build -C Release -R web_export -V
+
+      - name: Keep the pictures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-export-${{ matrix.os }}
+          path: |
+            build/tests/web_export_test/shots
+            build/tests/web_export_test/tmp
+            build/web_export/*/build.log
+            work/build.log
