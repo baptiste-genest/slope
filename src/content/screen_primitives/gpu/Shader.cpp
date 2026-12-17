@@ -454,7 +454,8 @@ std::string keyframeDefines() {
     out += "float secondsSinceKeyframe(int kf) {\n"
            "    kf = kfFirst(kf);\n"
            "    if (kf < 0 || kf >= iSlideCount) return 0.0;\n"
-           "    return max(from_begin - iSlideTime[kf], 0.0);\n"
+           // clamped, NVIDIA rejects an unknown keyframe's constant index even in dead code
+           "    return max(from_begin - iSlideTime[clamp(kf, 0, iSlideCount - 1)], 0.0);\n"
            "}\n";
     return out;
 }
