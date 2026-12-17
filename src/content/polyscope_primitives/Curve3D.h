@@ -75,9 +75,10 @@ public:
     // Replaces the edges and registers the structure again.
     void updateEdges(const edges& E) {
         this->E = E;
+        const glm::vec3 color = pc->getColor(); // may have been set on pc directly
         pc = polyscope::registerCurveNetwork(getPolyscopeName(), nodes, E);
         polyscope_ptr = pc;
-        reapplyColor();
+        pc->setColor(color);
     }
 
     // Replaces the nodes by V and joins them two by two.

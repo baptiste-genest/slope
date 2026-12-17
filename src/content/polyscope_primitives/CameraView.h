@@ -55,8 +55,11 @@ public:
             if (saved_fov > 0)
                 polyscope::view::fov = saved_fov;
             polyscope::view::setCameraFromJson(jsonContent, false);
-        } else
+        } else {
+            // a saved view may have left another axis, and dragging orbits around it
+            polyscope::view::upDir = closestAxis(up);
             polyscope::view::lookAt(from, to, up, false);
+        }
         if (!fly)
             return;
         const glm::mat4 target = polyscope::view::getCameraViewMatrix();
@@ -73,6 +76,15 @@ public:
     }
 
 private:
+    // Axis of polyscope closest to a direction.
+    static polyscope::view::UpDir closestAxis(const glm::vec3& d) {
+        using Up = polyscope::view::UpDir;
+        const glm::vec3 a = glm::abs(d);
+        if (a.z >= a.x && a.z >= a.y) return d.z < 0 ? Up::NegZUp : Up::ZUp;
+        if (a.y >= a.x) return d.y < 0 ? Up::NegYUp : Up::YUp;
+        return d.x < 0 ? Up::NegXUp : Up::XUp;
+    }
+
     bool fromFile = false;
     glm::vec3 from, to, up;
     std::string jsonContent;
