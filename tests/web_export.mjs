@@ -19,7 +19,7 @@ const MOVING = { gif: [440, 490, 80, 210], mp4: [1400, 490, 80, 210] };
 
 // mean colours are compared by tiles, a whole slide would hide a missing symbol
 const COLS = 96, ROWS = 54, TILE = W / COLS;
-const MAX_TILE = 12; // of 255, worst tile of a slide
+let MAX_TILE = 12; // of 255, worst tile of a slide
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failures = 0;
@@ -51,8 +51,8 @@ const run = (project, args, cwd) => {
 };
 
 // mean colour of each tile of a png, on white
-const tiles = png => {
-  const rgba = ffmpeg(['-f', 'image2pipe', '-i', '-', '-vf', `format=rgba,scale=${COLS}:${ROWS}:flags=area`,
+const tiles = (png, crop = 'null') => {
+  const rgba = ffmpeg(['-f', 'image2pipe', '-i', '-', '-vf', `format=rgba,${crop},scale=${COLS}:${ROWS}:flags=area`,
                        '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], png);
   const rgb = new Float32Array(COLS * ROWS * 3);
   for (let i = 0; i < COLS * ROWS; i++)
@@ -70,7 +70,7 @@ const touches = ([x, y, w, h], i) => {
 const worst = (a, b, { except = [], only = null } = {}) => {
   let max = 0, at = 0;
   for (let i = 0; i < COLS * ROWS; i++) {
-    if (except.some(r => touches(r, i)) || (only && !touches(only, i))) continue;
+    if (except.some(r => touches(r, i)) || ALWAYS_OUT.some(r => touches(r, i)) || (only && !touches(only, i))) continue;
     for (let c = 0; c < 3; c++) {
       const d = Math.abs(a[3 * i + c] - b[3 * i + c]);
       if (d > max) [max, at] = [d, i];
@@ -221,8 +221,21 @@ if (native.status !== 0) {
 const broken = native.out.split('\n').filter(l => /failed|error/i.test(l.replace(/\b0 failed/, '')));
 check(!broken.length, 'the native show has no error ' + broken.join('\n  '));
 const stills = [];
-for (let i; fs.existsSync(`${work}/tmp/slope_export_slide_${i = stills.length}.png`);)
-  stills.push(tiles(fs.readFileSync(`${work}/tmp/slope_export_slide_${i}.png`)));
+const ALWAYS_OUT = []; // left out of every comparison
+for (let i; fs.existsSync(`${work}/tmp/slope_export_slide_${i = stills.length}.png`);) {
+  const png = fs.readFileSync(`${work}/tmp/slope_export_slide_${i}.png`);
+  const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+  let crop;
+  if (w !== W || h !== H) { // a screen too small for the window, the slide is between two bars
+    const cw = Math.min(w, Math.round(h * W / H)), ch = Math.min(h, Math.round(w * H / W));
+    crop = `crop=${cw}:${ch}:${Math.round((w - cw) / 2)}:${Math.round((h - ch) / 2)}`;
+    // the edges share a pixel with the bars, the slide number has a fixed size in pixels
+    if (!i) ALWAYS_OUT.push([0, 0, W, 1], [0, H - 1, W, 1], [0, 0, 1, H], [W - 1, 0, 1, H], [W * 0.9, H * 0.9, W, H]);
+    if (!i) MAX_TILE += 100 * (1 - cw / W); // text and thin lines weigh more in a smaller picture
+    if (!i) console.log(`the window was cut to ${w}x${h}, the slides are compared without its bars, up to ${MAX_TILE.toFixed(0)}`);
+  }
+  stills.push(tiles(png, crop));
+}
 console.log(`${stills.length} native slides`);
 
 // ── the author is told ──────────────────────────────────────────────────
