@@ -1,13 +1,7 @@
 # Run by a deck's --export_web: builds the deck for the browser, then packs it.
 set(web ${BUILD}/web)
 
-# where is Emscripten
-set(places $ENV{EMSDK} $ENV{HOME}/emsdk $ENV{HOME}/dev/emsdk $ENV{USERPROFILE}/emsdk)
-foreach(p ${places})
-  if (EXISTS ${p}/upstream/emscripten/emcc AND NOT emsdk)
-    set(emsdk ${p})
-  endif()
-endforeach()
+include(${CMAKE_CURRENT_LIST_DIR}/find_emsdk.cmake)
 if (NOT emsdk)
   message(FATAL_ERROR "--export_web needs Emscripten, the compiler for browsers (1.6 GB). Install it once with:
   git clone https://github.com/emscripten-core/emsdk ~/emsdk
@@ -15,8 +9,6 @@ if (NOT emsdk)
   ~/emsdk/emsdk activate latest
 or set EMSDK to where it already is.")
 endif()
-file(GLOB node ${emsdk}/node/*/bin/node ${emsdk}/node/*/bin/node.exe)
-list(GET node 0 node)
 set(ENV{EM_CONFIG} ${emsdk}/.emscripten)
 
 # the same project, with the same options
@@ -36,6 +28,8 @@ endforeach()
 find_program(ninja ninja)
 if (ninja)
   set(generator -G Ninja)
+elseif (CMAKE_HOST_WIN32)
+  message(FATAL_ERROR "--export_web needs ninja on Windows, install it with: scoop install ninja")
 endif()
 message("[web] building ${TARGET} for the browser, a few minutes the first time")
 execute_process(

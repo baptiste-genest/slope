@@ -579,10 +579,11 @@ void slope::Slideshow::exportWeb() {
     refuseOutsideFiles(); // those opened while drawing
     Latex::CopyImagesTo(work / "latex");
 
+    // generic, a path ending with "\\" would escape the quote after it on Windows
     const std::pair<const char*, std::string> args[] = {
-        {"WORK", work.string()}, {"TARGET", Options::WebExport}, {"TITLE", Options::ProjectName},
-        {"PROJECT", std::filesystem::absolute(Options::ProjectPath).string()}, {"BUILD", Options::BuildPath},
-        {"OUT", std::filesystem::current_path().string()}};
+        {"WORK", work.generic_string()}, {"TARGET", Options::WebExport}, {"TITLE", Options::ProjectName},
+        {"PROJECT", std::filesystem::absolute(Options::ProjectPath).generic_string()}, {"BUILD", Options::BuildPath},
+        {"OUT", std::filesystem::current_path().generic_string()}};
     std::string cmd = quote(Options::PathToCMAKE);
     for (const auto& [name, value] : args)
         cmd += " " + quote(std::string("-D") + name + "=" + value);

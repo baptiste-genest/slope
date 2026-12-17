@@ -41,7 +41,10 @@ endif()
 if (NOT _stamp STREQUAL _hash)
   file(REMOVE_RECURSE ${_src})
   file(COPY ${polyscope_SOURCE_DIR}/ DESTINATION ${_src} PATTERN ".git" EXCLUDE)
-  execute_process(COMMAND patch -p1 -i ${SLOPE_WEB_DIR}/polyscope.patch
+  # git and not patch, which Windows lacks. The ceiling hides the repository the build folder may be in.
+  find_package(Git REQUIRED)
+  execute_process(COMMAND ${CMAKE_COMMAND} -E env GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}
+                          ${GIT_EXECUTABLE} apply --ignore-whitespace ${SLOPE_WEB_DIR}/polyscope.patch
                   WORKING_DIRECTORY ${_src} RESULT_VARIABLE _rc)
   if (_rc)
     message(FATAL_ERROR "web/polyscope.patch does not apply")
