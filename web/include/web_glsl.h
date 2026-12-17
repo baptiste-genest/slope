@@ -36,11 +36,13 @@ inline std::string floatLiterals(const std::string& in) {
   const std::string type = R"(\b(?:u?int|[iu]vec[234])\b)";
   std::set<std::string> ints = {"int", "uint", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4",
                                 "gl_VertexID", "layout", "textureSize", "texelFetch", "case", "switch"};
-  // variables, parameters and functions of integer type, with every name of "int a = 0, b;"
-  const std::regex decl(type + R"(\s+(\w+)([^;(){}]*))");
+  // variables, parameters and functions of integer type
+  const std::regex typed(type + R"(\s+(\w+))");
+  for (std::sregex_iterator it(s.begin(), s.end(), typed), e; it != e; ++it) ints.insert((*it)[1]);
+  // the other names of "int a = 0, b;"
+  const std::regex decl(type + R"(\s+\w+([^;(){}]*))");
   for (std::sregex_iterator it(s.begin(), s.end(), decl), e; it != e; ++it) {
-    ints.insert((*it)[1]);
-    const std::string rest = (*it)[2];
+    const std::string rest = (*it)[1];
     const std::regex more(R"(,\s*(\w+)\s*(?=[,=\[]|$))");
     for (std::sregex_iterator m(rest.begin(), rest.end(), more); m != e; ++m) ints.insert((*m)[1]);
   }

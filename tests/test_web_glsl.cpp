@@ -20,6 +20,10 @@ int main()
     check("int n; n = 3;", "int n; n = 3;");
     check("float a = v[2] + 1;", "float a = v[2] + 1.;");
     check("for (int i = 0; i < 2; i++) {", "for (int i = 0; i < 2; i++) {");
+    // every parameter of a list, whatever their qualifiers
+    const std::string g = "vec2 march(vec2 o, out int id, float a, inout ivec2 c, const in int n) {\n";
+    check(g + "id = 1; c = 2*c; a = 2*a; a = n*3;", g + "id = 1; c = 2*c; a = 2.*a; a = n*3;");
+    check("int a = 0, b[2], c; b = 1; c = 2;", "int a = 0, b[2], c; b = 1; c = 2;");
 
     // a call taking an int keeps its argument, the rest of the line is converted
     const std::string f = "float since(int kf) { return 0.5; }\n";
