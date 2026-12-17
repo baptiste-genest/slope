@@ -88,6 +88,13 @@ jobs:
           7z x mesa.7z -omesa > /dev/null
           cp mesa/x64/*.dll build/tests/Release/
 
+      # its desktop is 1024x768, which cuts the window of the show
+      - name: Larger desktop (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
       - name: Web export test (Windows)
         if: runner.os == 'Windows'
         shell: bash
