@@ -30,5 +30,19 @@ int main()
     check(f + "c = smoothstep(0,1,since(3));", f + "c = smoothstep(0.,1.,since(3));");
     check(f + "c = mix(0, since (min(3,4)), 1);", f + "c = mix(0., since (min(3,4)), 1.);");
 
+    // float(n) is a float, the rest of the statement is converted
+    check("int n; c = (1 - 2*float(n))*3;", "int n; c = (1. - 2.*float(n))*3.;");
+    check("int n; c = float(n + 1)*2 + n;", "int n; c = float(n + 1)*2 + n;");
+    check("int n; c = vec2(1, 2*x)*vec3(n, 1, 0).x*2;", "int n; c = vec2(1., 2.*x)*vec3(n, 1, 0).x*2.;");
+    check("int n = int(vec2(1, x).y) + 1;", "int n = int(vec2(1., x).y) + 1;");
+    check("float a = float(3)*v[2];", "float a = float(3.)*v[2];");
+
+    // a name is an integer in its own function only, slope's code comes before the shader
+    const std::string h = "int pick(int a, int b) { int c = 2; return a*2 + c; }\n";
+    check(h + "vec3 f(vec3 c) { return c*2; }", h + "vec3 f(vec3 c) { return c*2.; }");
+    check("uniform int n;\nfloat f() { return g(n, 1); }", "uniform int n;\nfloat f() { return g(n, 1); }");
+    check("uniform int n;\nfloat f(float n) { return 2*n; }", "uniform int n;\nfloat f(float n) { return 2.*n; }");
+    check("void f() { int x = 1; float y = p.x*2; }", "void f() { int x = 1; float y = p.x*2.; }");
+
     return failures ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 // Rewrites desktop GLSL for WebGL2, and folds a geometry stage into the vertex stage.
 #pragma once
 #include <cctype>
+#include <functional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -29,23 +30,45 @@ inline std::string stripComments(const std::string& s) {
   return out;
 }
 
+// Names declared with a type, and those after it in "int a = 0, b;".
+inline std::set<std::string> declared(const std::string& s, const std::string& type) {
+  std::set<std::string> names;
+  const std::regex one(type + R"(\s+(\w+))"), all(type + R"(\s+\w+([^;(){}]*))"), next(R"(,\s*(\w+)\s*(?=[,=\[]|$))");
+  for (std::sregex_iterator it(s.begin(), s.end(), one), e; it != e; ++it) names.insert((*it)[1]);
+  for (std::sregex_iterator it(s.begin(), s.end(), all), e; it != e; ++it) {
+    const std::string rest = (*it)[1];
+    for (std::sregex_iterator m(rest.begin(), rest.end(), next); m != e; ++m) names.insert((*m)[1]);
+  }
+  return names;
+}
+
+// End of the function or of the declaration that starts at i.
+inline size_t topLevelEnd(const std::string& s, size_t i) {
+  for (int depth = 0; i < s.size(); i++) {
+    if (s[i] == '#') i = std::min(s.find('\n', i), s.size() - 1);
+    depth += (s[i] == '{') - (s[i] == '}');
+    if (depth == 0 && (s[i] == ';' || s[i] == '}')) return i + 1;
+  }
+  return s.size();
+}
+
 // ES has no implicit int to float conversion. In a statement naming nothing of integer type, every
 // integer literal is written as a float.
 inline std::string floatLiterals(const std::string& in) {
   const std::string s = stripComments(in);
-  const std::string type = R"(\b(?:u?int|[iu]vec[234])\b)";
-  std::set<std::string> ints = {"int", "uint", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4",
-                                "gl_VertexID", "layout", "textureSize", "texelFetch", "case", "switch"};
-  // variables, parameters and functions of integer type
-  const std::regex typed(type + R"(\s+(\w+))");
-  for (std::sregex_iterator it(s.begin(), s.end(), typed), e; it != e; ++it) ints.insert((*it)[1]);
-  // the other names of "int a = 0, b;"
-  const std::regex decl(type + R"(\s+\w+([^;(){}]*))");
-  for (std::sregex_iterator it(s.begin(), s.end(), decl), e; it != e; ++it) {
-    const std::string rest = (*it)[1];
-    const std::regex more(R"(,\s*(\w+)\s*(?=[,=\[]|$))");
-    for (std::sregex_iterator m(rest.begin(), rest.end(), more); m != e; ++m) ints.insert((*m)[1]);
+  const std::string type = R"(\b(?:u?int|[iu]vec[234])\b)", floating = R"(\b(?:float|vec[234])\b)";
+  // a name of a function is not one in the next, slope's own code comes before the shader
+  std::set<std::string> everywhere = {"int", "uint", "ivec2", "ivec3", "ivec4", "uvec2", "uvec3", "uvec4",
+                                      "gl_VertexID", "layout", "textureSize", "texelFetch", "case", "switch"};
+  auto isFunction = [](const std::string& t) { return std::regex_search(t.substr(0, t.find('{')), std::regex(R"(\)\s*$)")); };
+  for (size_t i = 0, j; i < s.size(); i = j) {
+    const std::string t = s.substr(i, (j = topLevelEnd(s, i)) - i);
+    if (isFunction(t)) continue;
+    for (const auto& n : declared(t, type)) everywhere.insert(n);
   }
+  const std::regex intFunction(type + R"(\s+(\w+)\s*\()");
+  for (std::sregex_iterator it(s.begin(), s.end(), intFunction), e; it != e; ++it) everywhere.insert((*it)[1]);
+  std::set<std::string> ints;
   // functions taking one, only their arguments are left alone
   std::set<std::string> takesInt;
   const std::regex fn(R"(\b\w+\s+(\w+)\s*\(([^(){};]*)\)\s*[{;])");
@@ -53,6 +76,61 @@ inline std::string floatLiterals(const std::string& in) {
     if (const std::string args = (*it)[2]; std::regex_search(args, std::regex(type))) takesInt.insert((*it)[1]);
 
   auto isId = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+  // the result of these is a float, so an integer in their arguments stays their business
+  const std::set<std::string> toFloat = {"float", "vec2", "vec3", "vec4"};
+  const std::function<std::string(const std::string&, bool)> convert = [&](const std::string& st, bool returnsInt) {
+    // past the ")" of the call whose name ends at l, or 0 when it is not a call
+    auto callEnd = [&](size_t l) {
+      l = st.find_first_not_of(" \t\n", l);
+      if (l == std::string::npos || st[l] != '(') return size_t(0);
+      for (int open = 0; l < st.size();) {
+        const char c = st[l++];
+        open += (c == '(') - (c == ')');
+        if (open == 0) return l;
+      }
+      return size_t(0);
+    };
+    bool integer = false;
+    std::string same, res; // without and with the literals converted
+    int bracket = 0;
+    for (size_t k = 0; k < st.size();) {
+      size_t l = k;
+      if (std::isalpha((unsigned char)st[k]) || st[k] == '_') {
+        while (l < st.size() && isId(st[l])) l++;
+        const std::string id = st.substr(k, l - k);
+        const bool member = k > 0 && st[k - 1] == '.'; // p.x when there is an int x
+        integer |= (member ? everywhere : ints).count(id) > 0 || (id == "return" && returnsInt);
+        std::string text = id;
+        if (const size_t end = callEnd(l); end && toFloat.count(id)) {
+          const size_t from = st.find('(', l) + 1;
+          text = st.substr(k, from - k) + convert(st.substr(from, end - 1 - from), false) + ")";
+          l = end;
+        } else if (end && takesInt.count(id)) {
+          text = st.substr(k, end - k);
+          l = end;
+        }
+        same += text;
+        res += text;
+      } else if (std::isdigit((unsigned char)st[k]) ||
+                 (st[k] == '.' && k + 1 < st.size() && std::isdigit((unsigned char)st[k + 1]))) {
+        while (l < st.size() && (isId(st[l]) || st[l] == '.' ||
+                                 ((st[l] == '-' || st[l] == '+') && (st[l - 1] == 'e' || st[l - 1] == 'E'))))
+          l++;
+        const std::string num = st.substr(k, l - k);
+        same += num;
+        res += num;
+        if (bracket == 0 && num.find_first_not_of("0123456789") == std::string::npos) res += ".";
+      } else {
+        if (st[k] == '[') bracket++;
+        if (st[k] == ']') bracket--;
+        same += st[k];
+        res += st[l++];
+      }
+      k = l;
+    }
+    return integer ? same : res;
+  };
+
   const std::regex intFn("^\\s*(?:const\\s+)?" + type + R"(\s+\w+\s*\()");
   std::string out;
   int depth = 0;
@@ -65,47 +143,21 @@ inline std::string floatLiterals(const std::string& in) {
       i = j;
       continue;
     }
+    if (depth == 0) {
+      const std::string t = s.substr(i, topLevelEnd(s, i) - i);
+      ints = everywhere;
+      if (isFunction(t)) {
+        for (const auto& n : declared(t, floating)) ints.erase(n);
+        for (const auto& n : declared(t, type)) ints.insert(n);
+      }
+    }
     size_t j = s.find_first_of(";{}#", i);
     j = j == std::string::npos ? s.size() : (s[j] == '#' ? j : j + 1);
     const std::string st = s.substr(i, j - i);
     i = j;
     if (st.back() == '{' && depth++ == 0) returnsInt = std::regex_search(st, intFn);
     if (st.back() == '}') depth--;
-
-    bool integer = false;
-    std::string res;
-    int bracket = 0;
-    for (size_t k = 0; k < st.size();) {
-      if (std::isalpha((unsigned char)st[k]) || st[k] == '_') {
-        size_t l = k;
-        while (l < st.size() && isId(st[l])) l++;
-        const std::string id = st.substr(k, l - k);
-        integer |= ints.count(id) > 0 || (id == "return" && returnsInt);
-        if (takesInt.count(id) && st[std::min(st.find_first_not_of(" \t\n", l), st.size() - 1)] == '(')
-          for (int open = 0; l < st.size();) {
-            const char c = st[l++];
-            open += (c == '(') - (c == ')');
-            if (c == ')' && open == 0) break;
-          }
-        res += st.substr(k, l - k);
-        k = l;
-      } else if (std::isdigit((unsigned char)st[k]) ||
-                 (st[k] == '.' && k + 1 < st.size() && std::isdigit((unsigned char)st[k + 1]))) {
-        size_t l = k;
-        while (l < st.size() && (isId(st[l]) || st[l] == '.' ||
-                                 ((st[l] == '-' || st[l] == '+') && (st[l - 1] == 'e' || st[l - 1] == 'E'))))
-          l++;
-        const std::string num = st.substr(k, l - k);
-        res += num;
-        if (bracket == 0 && num.find_first_not_of("0123456789") == std::string::npos) res += ".";
-        k = l;
-      } else {
-        if (st[k] == '[') bracket++;
-        if (st[k] == ']') bracket--;
-        res += st[k++];
-      }
-    }
-    out += integer ? st : res;
+    out += convert(st, returnsInt);
   }
   return out;
 }
