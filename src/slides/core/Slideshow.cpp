@@ -471,6 +471,12 @@ static void fitPage() {
 
 // a page owns the loop and calls back once per frame, so this never returns
 static void runInPage() {
+    // ImGui ignores the wheel of Emscripten's GLFW, and its own handler would resize the canvas too
+    emscripten_set_wheel_callback("#canvas", nullptr, false, [](int, const EmscriptenWheelEvent* e, void*) {
+        const double step = e->deltaMode == DOM_DELTA_PIXEL ? 1. / 100 : e->deltaMode == DOM_DELTA_LINE ? 1. / 3 : 1;
+        ImGui::GetIO().AddMouseWheelEvent(float(-e->deltaX * step), float(-e->deltaY * step));
+        return true;
+    });
     emscripten_set_main_loop([] {
         fitPage();
         polyscope::frameTick();

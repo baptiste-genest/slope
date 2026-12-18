@@ -160,6 +160,10 @@ class Page {
     await this.mouse('mouseReleased', x + dx, y + dy, { clickCount: 1 });
     await sleep(40);
   }
+  async wheel(x, y, deltaY) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+    await sleep(100);
+  }
   // the down arrow skips transitions
   async next() {
     const k = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 };
@@ -295,14 +299,17 @@ const name = path.basename(program, '.exe');
         await page.drag(W / 2, H / 2, 300, 120);
         const d = worst(tiles(await page.shot()), before, { only: [600, 250, 700, 600] }).diff;
         check(d > 40, 'dragging rotates the mesh');
+        const still = tiles(await page.shot());
+        await page.wheel(W / 2, H / 2, -240);
+        const z = worst(tiles(await page.shot()), still, { only: [600, 250, 700, 600] }).diff;
+        check(z > 40, 'the wheel zooms on the mesh');
       }
       for (const [x, y] of [[0.5, 0.5], [0.25, 0.55], [0.75, 0.55], [0.05, 0.95]]) {
         await page.click(x * W, y * H);
         await sleep(400); // or the next one makes it a double click
         await page.click(x * W, y * H, 2);
       }
-      for (const deltaY of [-120, 120])
-        await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: W / 2, y: H / 2, deltaX: 0, deltaY });
+      for (const deltaY of [-120, 120]) await page.wheel(W / 2, H / 2, deltaY);
       await sleep(100);
       const ok = await page.alive();
       check(ok, `slide ${i} survives clicks, double clicks and the wheel` + (ok ? '' : ', ' + await page.status()));
