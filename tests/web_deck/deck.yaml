@@ -69,6 +69,12 @@ slides:
         at: [0.75, 0.55]
 
   - frame:
+      - title: Code
+        at: TOP
+      - code: snippets.lua
+        at: [0.5, 0.55]
+
+  - frame:
       - title: End
         at: TOP
       - formula: a^2 + b^2 = c^2

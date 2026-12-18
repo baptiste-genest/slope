@@ -6,8 +6,7 @@
 <title>@TITLE@</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-canvas { position: fixed; inset: 0; margin: auto; outline: none; width: min(100vw, 100vh * var(--ratio, 1.7778)) !important;
-         height: min(100vh, 100vw / var(--ratio, 1.7778)) !important; }
+canvas { position: fixed; left: var(--x); top: var(--y); width: var(--w) !important; height: var(--h) !important; outline: none; }
 #cover { position: fixed; inset: 0; width: 100%; padding: 0; border: 0; cursor: pointer; display: grid;
          place-items: center; background: #000 url("@POSTER@") center / contain no-repeat; }
 #cover span { min-width: 72px; height: 72px; box-sizing: border-box; padding: 0 22px; border-radius: 36px; display: grid;
@@ -117,6 +116,17 @@ async function start() {
       };
     }],
     slopeReady() { ready = true; cover.style.display = 'none'; canvas.focus(); },
+    // the largest slide that fits, on whole screen pixels. It is drawn with as many, a scaled picture is blurry.
+    slopeFit(ratio, most) {
+      const d = devicePixelRatio, W = Math.floor(innerWidth * d), H = Math.floor(innerHeight * d);
+      const w = Math.max(1, Math.min(W, Math.round(H * ratio))), h = Math.max(1, Math.min(H, Math.round(W / ratio)));
+      const px = { x: Math.floor((W - w) / 2), y: Math.floor((H - h) / 2), w, h };
+      const key = JSON.stringify([px, d]);
+      if (key !== this.fitted) for (const k in px) document.body.style.setProperty('--' + k, px[k] / d + 'px');
+      this.fitted = key;
+      const less = Math.min(1, most / Math.max(w, h)); // a screen larger than what can be drawn
+      return [Math.max(1, Math.round(w * less)), Math.max(1, Math.round(h * less))];
+    },
     onAbort: fail
   };
   const script = document.createElement('script');

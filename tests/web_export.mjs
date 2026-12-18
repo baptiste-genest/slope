@@ -100,7 +100,7 @@ class Page {
     const target = targetInfos.find(t => t.type === 'page').targetId;
     p.session = (await p.send('Target.attachToTarget', { targetId: target, flatten: true })).sessionId;
     for (const d of ['Runtime', 'Log', 'Page']) await p.send(d + '.enable');
-    await p.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+    await p.screen(W, H, 1);
     await p.send('Page.navigate', { url });
     for (let i = 0; i < 100 && !(await p.eval(`!!document.getElementById('cover')`)); i++) await sleep(100);
     return p;
@@ -127,6 +127,10 @@ class Page {
   }
   async eval(expression) {
     return (await this.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+  }
+  // size in css pixels, density in screen pixels per css pixel
+  screen(width, height, density) {
+    return this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: density, mobile: false });
   }
   async shot() {
     return Buffer.from((await this.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
@@ -312,6 +316,33 @@ const name = path.basename(program, '.exe');
   await page.close();
 }
 
+// ── other screens ───────────────────────────────────────────────────────
+{
+  const page = await Page.open(pathToFileURL(`${work}/out/${name}.html`).href);
+  try {
+    await page.start();
+    // a picture the browser has to scale is blurry
+    for (const [w, h, density, width, height] of [[1280, 720, 2, 2560, 1440], [1000, 900, 1.5, 1500, 844], [1600, 600, 1, 1067, 600]]) {
+      await page.screen(w, h, density);
+      await sleep(500);
+      const got = await page.eval(`(() => {
+        const r = canvas.getBoundingClientRect(), d = devicePixelRatio;
+        return [canvas.width, canvas.height, r.width * d, r.height * d, r.left * d, r.top * d].map(x => Math.round(x * 20) / 20).join(' '); })()`);
+      const [cw, ch, sw, sh, x, y] = got.split(' ').map(Number);
+      check(cw === width && ch === height && sw === cw && sh === ch && Number.isInteger(x) && Number.isInteger(y),
+            `a ${w}x${h} page at ${density} pixels per unit is drawn in ${width}x${height}, not scaled (${got})`);
+    }
+    await page.screen(1280, 720, 2);
+    for (let i = 0; i < stills.length; i++) {
+      const s = await page.matches(stills[i], i === CLIPS ? Object.values(MOVING) : [], `${work}/shots/dense${i}.png`);
+      check(s.diff <= MAX_TILE, `slide ${i} is the same on a dense screen, worst tile ${s.diff.toFixed(0)} at ${s.where}`);
+      await page.next();
+    }
+  } catch (e) { check(false, e.message); }
+  check(!page.errors.length, 'no error in the page ' + [...new Set(page.errors)].slice(0, 5).join('\n  '));
+  await page.close();
+}
+
 // ── too heavy for a page: a folder, on a server ─────────────────────────
 {
   const heavy = work + '/heavy';
@@ -336,7 +367,8 @@ const name = path.basename(program, '.exe');
   const page = await Page.open(`http://127.0.0.1:${server.address().port}/`);
   try {
     check(await page.start(), 'the folder starts from a server');
-    const w = await page.matches(stills[0], [], work + '/shots/folder.png');
+    // but for the slide number, this deck has one slide more
+    const w = await page.matches(stills[0], [[W * 0.9, H * 0.9, W, H]], work + '/shots/folder.png');
     check(w.diff <= MAX_TILE, `its first slide is right, worst tile ${w.diff.toFixed(0)} at ${w.where}`);
   } catch (e) { check(false, e.message); }
   await page.close();

@@ -449,12 +449,30 @@ void slope::Slideshow::goToSlide(int slide_nb) {
 }
 
 #ifdef __EMSCRIPTEN__
+// drawn with the very pixels of the screen, web/shell.html knows how many the slide covers
+static void fitPage() {
+    static const int design_height = int(slope::Options::ScreenResolutionHeight);
+    static const double ratio = double(slope::Options::ScreenResolutionWidth) / design_height;
+    // 4K at most, and the scene is drawn ssaaFactor times larger
+    static const int most = [] {
+        GLint limit = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+        return std::min(3840, int(limit) / polyscope::options::ssaaFactor);
+    }();
+    int want[2], have[2];
+    EM_ASM({ HEAP32.set(Module.slopeFit($0, $1), $2 >>> 2); }, ratio, most, want);
+    GLFWwindow* win = glfwGetCurrentContext();
+    glfwGetFramebufferSize(win, &have[0], &have[1]);
+    if (want[0] != have[0] || want[1] != have[1])
+        glfwSetWindowSize(win, want[0], want[1]);
+    // sliders and slide numbers have sizes in pixels
+    polyscope::options::uiScale = std::clamp(float(want[1]) / design_height, 0.25f, 4.f);
+}
+
 // a page owns the loop and calls back once per frame, so this never returns
 static void runInPage() {
-    // always drawn at the deck's resolution, web/shell.html scales the picture to the page
-    EM_ASM({ document.body.style.setProperty('--ratio', $0); },
-           double(slope::Options::ScreenResolutionWidth) / slope::Options::ScreenResolutionHeight);
     emscripten_set_main_loop([] {
+        fitPage();
         polyscope::frameTick();
         static bool first = true;
         if (first)

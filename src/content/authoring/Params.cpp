@@ -571,7 +571,7 @@ static void vec2HandleButton(const std::string& name) {
 static bool dragVec2Handle(const std::string& name, vec2& value) {
     const ImVec2 c = handlePixel(value);
     const ImVec2 m = ImGui::GetIO().MousePos;
-    const float r = 9.f;
+    const float r = 9.f * float(polyscope::options::uiScale);
     bool over = (m.x - c.x) * (m.x - c.x) + (m.y - c.y) * (m.y - c.y) < 4.f * r * r;
 
     bool changed = false;
