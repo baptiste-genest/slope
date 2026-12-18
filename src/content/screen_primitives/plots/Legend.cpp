@@ -76,9 +76,10 @@ void Legend::paint(const TimeObject& t, const StateInSlide& sis, float appeared)
 
     const StateInSlide on = b->frame(sis);
     const scalar sc = on.getScale();
+    const scalar px = sc * Canvas::pixelScale();
     const scalar alpha = on.getAlpha() * std::clamp(scalar(appeared), scalar(0), scalar(1));
-    const float pad = float(settings.num("padding", 12, 0, 40) * sc);
-    const float swat = float(settings.num("swatch", 46, 10, 140) * sc);
+    const float pad = float(settings.num("padding", 12, 0, 40) * px);
+    const float swat = float(settings.num("swatch", 46, 10, 140) * px);
     const scalar size = settings.num("text_size", 0.4, 0.1, 1.5);
 
     // the box is as wide as the caption that needs the most
@@ -121,8 +122,8 @@ void Legend::paint(const TimeObject& t, const StateInSlide& sis, float appeared)
     const auto& bg = Canvas::background;
     const RGBA back = settings.ink("background", RGBA(bg[0], bg[1], bg[2], 0.85f));
     const RGBA edge = settings.ink("border", RGBA(0.35f, 0.38f, 0.45f, 0.5f));
-    dl->AddRectFilled(bmin, bmax, ink(back, alpha), 4.f * float(sc));
-    dl->AddRect(bmin, bmax, ink(edge, alpha), 4.f * float(sc), 0, float(sc));
+    dl->AddRectFilled(bmin, bmax, ink(back, alpha), 4.f * float(px));
+    dl->AddRect(bmin, bmax, ink(edge, alpha), 4.f * float(px), 0, float(px));
 
     const RGBA text_ink = settings.ink("text", RGBA(0.15f, 0.16f, 0.20f, 1.f));
     if (anchors.size() < rows.size())
@@ -134,7 +135,7 @@ void Legend::paint(const TimeObject& t, const StateInSlide& sis, float appeared)
         const scalar a = alpha * std::clamp(rows[i]->legendAlpha(), scalar(0), scalar(1));
         const float mid = cy + float(sizes[i](1)) * 0.5f;
         rows[i]->legendSwatch(dl, ImVec2(bmin.x + pad, mid),
-                              ImVec2(bmin.x + pad + swat, mid), sc, a);
+                              ImVec2(bmin.x + pad + swat, mid), px, a);
 
         if (!anchors[i]) anchors[i] = AbsoluteAnchor::Add(vec2(-1, -1));
         const ImVec2 c(bmin.x + pad + swat + pad + float(sizes[i](0)) * 0.5f, mid);

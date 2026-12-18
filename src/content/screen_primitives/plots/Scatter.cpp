@@ -83,7 +83,7 @@ void Scatter::paint(const TimeObject& t, const StateInSlide& sis, float appeared
 
     const StateInSlide on = b->frame(sis);
     const RGBA ink = settings.ink("color", default_ink);
-    const float r = float(settings.num("size", 5, 1, 20) * on.getScale());
+    const float r = float(settings.num("size", 5, 1, 20) * on.getScale() * Canvas::pixelScale());
     const ImU32 col = ImGui::GetColorU32(ImVec4(ink.Value.x, ink.Value.y, ink.Value.z,
                                                 float(ink.Value.w * on.getAlpha())));
     // whichever is shorter, the setting or its own arrival

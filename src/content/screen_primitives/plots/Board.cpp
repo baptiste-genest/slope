@@ -462,13 +462,14 @@ void Board::drawTicks(const TimeObject& t, const StateInSlide& sis) {
 
     const scalar sc = sis.getScale();
     const scalar size = settings.num("tick_size", 0.4, 0.1, 1.5);
-    const float pad = float(8 * sc); // px between a label and the frame
+    const scalar px = sc * Canvas::pixelScale();
+    const float pad = float(8 * px); // between a label and the frame
     // drawn text takes this ink, a Latex label carries its own
     const RGBA ink = settings.ink("axis", kAxisInk);
     const ImU32 col = ImGui::GetColorU32(ImVec4(ink.Value.x, ink.Value.y, ink.Value.z,
                                                 float(ink.Value.w * sis.getAlpha())));
     ImFont* font = ImGui::GetFont();
-    const float font_px = float(44 * size * sc);
+    const float font_px = float(44 * size * px);
 
     const bool latex = settings.choice("tick_font", kFonts, "latex") == "latex";
     const std::string xside = settings.choice("xticks", kXSides, "bottom");

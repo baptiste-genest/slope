@@ -1,4 +1,5 @@
 #include "content/screen_primitives/text/Code.h"
+#include "content/screen_primitives/layout/Canvas.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "content/config/Options.h"
@@ -39,7 +40,7 @@ ImFont* fontOf(const CodeStyle& style) {
 
 float baseSizeOf(const CodeStyle& style) {
     ImFont* f = fontOf(style);
-    return f && f->LegacySize > 0 ? f->LegacySize : ImGui::GetFontSize();
+    return (f && f->LegacySize > 0 ? f->LegacySize : ImGui::GetFontSize()) * float(Canvas::pixelScale());
 }
 
 // Draws a run glyph by glyph so the advance is ours, and returns its width.
@@ -950,7 +951,8 @@ vec2 Code::getSize() const {
     w += gutterWidth(font, fs);
 
     const float h = lineHeight() * float(lines.size());
-    return vec2(w + 2 * style.padding, h + 2 * style.padding);
+    const float pad = style.padding * float(Canvas::pixelScale());
+    return vec2(w + 2 * pad, h + 2 * pad);
 }
 
 void Code::display(const StateInSlide& sis, float global_alpha) {
@@ -963,7 +965,8 @@ void Code::display(const StateInSlide& sis, float global_alpha) {
     const float scale = float(sis.getScale());
     const float fs = fsize * style.font_scale * scale;
     const float lh = fsize * style.font_scale * style.line_spacing * scale;
-    const float pad = style.padding * scale;
+    const float px = scale * float(Canvas::pixelScale());
+    const float pad = style.padding * px;
 
     // getSize() is not scaled. The scale of the slide state is applied here,
     // so the zoom with the mouse wheel in the drag editor works on code like on any other primitive.
@@ -981,7 +984,7 @@ void Code::display(const StateInSlide& sis, float global_alpha) {
 
     if (style.background.getValue().w > 0.f)
         dl->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y),
-                          withAlpha(style.background, 1.f), 6.f * scale);
+                          withAlpha(style.background, 1.f), 6.f * px);
 
     const float gutter = gutterWidth(font, fs);
     const size_t digits = lines.empty() ? 0

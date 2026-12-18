@@ -74,7 +74,7 @@ struct CodeStyle {
     // Multiplies the advance of each glyph. 1 keeps the metrics of the font.
     float tracking = 1.0f;
     float line_spacing = 1.15f;
-    // Space around the text, in pixels.
+    // Space around the text, in pixels of a slide 1080 high.
     float padding = 12.f;
     bool line_numbers = false;
     // For a block loaded from a file, numbers the lines as in the file instead of from 1.

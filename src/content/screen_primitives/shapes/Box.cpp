@@ -20,7 +20,7 @@ void Box::drawBox(const vec2& pos, const vec2& size, Color c, float roundness, f
     draw_list->AddRectFilled(
         Canvas::toScreen(pmin),
         Canvas::toScreen(pmax),
-        color, roundness);
+        color, roundness * float(Canvas::pixelScale()));
 }
 
 EnglobingBox::EnglobingParams EnglobingBox::ComputeEnglobing(const std::vector<InsideType>& primitives) const {
