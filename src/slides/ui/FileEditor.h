@@ -32,6 +32,9 @@ public:
     // Adds a file to the list that is not found through the primitives, such as the deck file.
     // The path must be absolute, and duplicates are ignored.
     static void registerExtra(const std::filesystem::path& p);
+    // Shows a line of a file, counted from 1, such as where a reload failed.
+    // The file opens there the next time the window is drawn, after the open file is saved.
+    static void showLine(const std::filesystem::path& p, int line);
 
     // True when the open file has edits that are not saved.
     bool hasUnsaved() const { return dirty; }
@@ -117,6 +120,8 @@ private:
     int jump_to = -1;
     // Line that the jump puts at the top.
     int scroll_line = -1;
+    // Whether the window had the focus at the last frame, so a jump only moves the cursor of a user who is typing.
+    bool focused_last_frame = false;
     // Set when Enter was pressed in this frame in the active field.
     bool enter_raw = false;
     // Set when ImGui already turned that Enter into a new line.

@@ -16,6 +16,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <optional>
 #include <cctype>
 #include <climits>
 #include <cmath>
@@ -36,6 +37,16 @@ constexpr int kBgAlpha = 235; // the slide stays faintly visible behind the text
 std::vector<std::filesystem::path>& extras() {
     static std::vector<std::filesystem::path> v;
     return v;
+}
+
+struct LineRequest {
+    std::filesystem::path file;
+    int line = 0;
+    bool asked = false;
+};
+std::optional<LineRequest>& requestedLine() {
+    static std::optional<LineRequest> r;
+    return r;
 }
 
 std::filesystem::path normalized(const std::filesystem::path& p) {
@@ -112,6 +123,10 @@ void FileEditor::registerExtra(const std::filesystem::path& p) {
     auto& e = extras();
     if (std::find(e.begin(), e.end(), v) == e.end())
         e.push_back(v);
+}
+
+void FileEditor::showLine(const std::filesystem::path& p, int line) {
+    requestedLine() = LineRequest{normalized(p), line};
 }
 
 void FileEditor::refreshFileList() {
@@ -663,6 +678,24 @@ void FileEditor::draw(WindowManager& wm) {
         }
     }
 
+    // asked once, so declining to leave an unsaved file is not asked again every frame
+    if (auto& req = requestedLine()) {
+        if (!req->asked) {
+            req->asked = true;
+            requestOpen(req->file);
+        }
+        if (current == req->file) {
+            const int line = std::max(req->line - 1, 0);
+            int off = 0;
+            for (int l = 0; off < int(buffer.size()) && l < line; ++off)
+                l += buffer[off] == '\n';
+            scroll_line = line;
+            if (focused_last_frame)
+                jump_to = off;
+            req.reset();
+        }
+    }
+
     bool open = true;
     ImGui::SetNextWindowSize(ImVec2(900, 560), ImGuiCond_FirstUseEver);
     theme::push(kBgAlpha / 255.f);
@@ -674,6 +707,7 @@ void FileEditor::draw(WindowManager& wm) {
         return;
     }
     const bool win_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    focused_last_frame = win_focused;
     const bool has_tips = !current.empty() && WritingTips::available(current);
     const auto errors = ReloadErrors::all();
 
