@@ -221,6 +221,8 @@ public:
     //                   [](const TimeObject&) { return eisenstein(...); });
     static void derive(const std::string& name, std::initializer_list<const char*> deps,
                        const Derivation& f);
+    // Same, with the names known only at run time.
+    static void derive(const std::string& name, std::vector<std::string> deps, const Derivation& f);
     static void derive(const std::string& name, std::initializer_list<const char*> deps,
                        const std::function<scalar(const TimeObject&)>& f);
 

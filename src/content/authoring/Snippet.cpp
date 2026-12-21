@@ -1301,9 +1301,12 @@ bool Snippet::dirty(const char* name, const char* tag, std::source_location wher
 
 void Snippet::derive(const std::string& name, std::initializer_list<const char*> deps,
                      const Derivation& f) {
-    // the initializer_list does not outlive this call, and the cache has to
-    // outlive every frame, so both move into the closure
-    auto owned = std::make_shared<std::vector<std::string>>(deps.begin(), deps.end());
+    derive(name, std::vector<std::string>(deps.begin(), deps.end()), f);
+}
+
+void Snippet::derive(const std::string& name, std::vector<std::string> deps, const Derivation& f) {
+    // the cache has to outlive every frame, so the names move into the closure
+    auto owned = std::make_shared<std::vector<std::string>>(std::move(deps));
     auto seen = std::make_shared<std::vector<long>>();
     auto cache = std::make_shared<Value>();
 
