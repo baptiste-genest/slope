@@ -30,3 +30,16 @@ target_include_directories(_slope PRIVATE ${polyscope_py_SOURCE_DIR}/src/cpp)
 target_link_libraries(_slope PRIVATE slope)
 
 install(TARGETS _slope LIBRARY DESTINATION slope COMPONENT python)
+
+# type stubs, so editors complete slope's API
+set(_stubs ${CMAKE_CURRENT_BINARY_DIR}/stubs/_slope)
+nanobind_add_stub(_slope_stub
+  MODULE _slope RECURSIVE
+  PYTHON_PATH $<TARGET_FILE_DIR:_slope>
+  OUTPUT_PATH ${CMAKE_CURRENT_BINARY_DIR}/stubs
+  OUTPUT ${_stubs}/__init__.pyi ${_stubs}/polyscope_bindings/__init__.pyi
+         ${_stubs}/polyscope_bindings/imgui.pyi ${_stubs}/polyscope_bindings/implot.pyi
+  MARKER_FILE py.typed
+  DEPENDS _slope)
+install(DIRECTORY ${_stubs} DESTINATION slope COMPONENT python)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/py.typed DESTINATION slope COMPONENT python)

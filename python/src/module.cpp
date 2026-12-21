@@ -29,17 +29,20 @@ namespace nb = nanobind;
 using namespace nb::literals;
 using namespace slope;
 
+// Geometry given as a numpy array or as nested lists.
+struct PointsArg { vecs v; };
+struct FacesArg { Faces f; };
+struct EdgesArg { Curve3D::edges e; };
+
 // polyscope_bindings/core.cpp, generated from the polyscope package
 void slope_bind_polyscope(nb::module_& m);
 
 namespace {
 
 using Points = nb::ndarray<const double, nb::shape<-1, 3>, nb::c_contig, nb::device::cpu>;
-using Indices = nb::ndarray<const int64_t, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
 using V3 = std::array<double, 3>;
 using V2 = std::array<double, 2>;
 using V4 = std::array<double, 4>;
-using Edges = nb::ndarray<const int64_t, nb::shape<-1, 2>, nb::c_contig, nb::device::cpu>;
 
 RGBA toRGBA(const V4& x) { return RGBA(float(x[0]), float(x[1]), float(x[2]), float(x[3])); }
 std::array<float, 4> fromRGBA(const RGBA& c) { return {c.Value.x, c.Value.y, c.Value.z, c.Value.w}; }
@@ -51,14 +54,6 @@ vecs toVecs(const Points& X) {
     for (size_t i = 0; i < V.size(); i++)
         V[i] = vec(X(i, 0), X(i, 1), X(i, 2));
     return V;
-}
-
-Faces toFaces(const Indices& F) {
-    Faces faces(F.shape(0), Face(F.shape(1)));
-    for (size_t i = 0; i < faces.size(); i++)
-        for (size_t j = 0; j < faces[i].size(); j++)
-            faces[i][j] = size_t(F(i, j));
-    return faces;
 }
 
 nb::ndarray<nb::numpy, double, nb::shape<-1, 3>> toArray(const vecs& V) {
@@ -91,6 +86,86 @@ nb::ndarray<nb::numpy, double, nb::ndim<1>> toArray1(const V& x) {
     nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<double*>(p); });
     return {data, {size_t(x.size())}, owner};
 }
+
+} // namespace
+
+namespace nanobind::detail {
+
+// tries the numpy array first, then a sequence of sequences
+template <class Arg, class Array, class Rows, class Fill>
+bool castGeometry(handle src, uint8_t flags, cleanup_list* cl, Arg& out, Fill fill) noexcept {
+    make_caster<Array> a;
+    if (a.from_python(src, flags, cl)) {
+        fill(out, a.value);
+        return true;
+    }
+    if (!PySequence_Check(src.ptr()) || PyUnicode_Check(src.ptr()))
+        return false;
+    Rows rows;
+    if (!nb::try_cast(src, rows))
+        return false;
+    fill(out, rows);
+    return true;
+}
+
+template <> struct type_caster<PointsArg> {
+    NB_TYPE_CASTER(PointsArg, const_name("numpy.typing.ArrayLike"))
+    bool from_python(handle src, uint8_t flags, cleanup_list* cl) noexcept {
+        using Arr = nb::ndarray<const double, nb::shape<-1, 3>, nb::c_contig, nb::device::cpu>;
+        return castGeometry<PointsArg, Arr, std::vector<std::array<double, 3>>>(src, flags, cl, value, [](PointsArg& o, const auto& X) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(X)>, Arr>) {
+                o.v.resize(X.shape(0));
+                for (size_t i = 0; i < o.v.size(); i++)
+                    o.v[i] = slope::vec(X(i, 0), X(i, 1), X(i, 2));
+            } else {
+                o.v.resize(X.size());
+                for (size_t i = 0; i < o.v.size(); i++)
+                    o.v[i] = slope::vec(X[i][0], X[i][1], X[i][2]);
+            }
+        });
+    }
+};
+
+template <> struct type_caster<FacesArg> {
+    NB_TYPE_CASTER(FacesArg, const_name("numpy.typing.ArrayLike"))
+    bool from_python(handle src, uint8_t flags, cleanup_list* cl) noexcept {
+        using Arr = nb::ndarray<const int64_t, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+        return castGeometry<FacesArg, Arr, std::vector<std::vector<int64_t>>>(src, flags, cl, value, [](FacesArg& o, const auto& F) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(F)>, Arr>) {
+                o.f.assign(F.shape(0), slope::Face(F.shape(1)));
+                for (size_t i = 0; i < o.f.size(); i++)
+                    for (size_t j = 0; j < o.f[i].size(); j++)
+                        o.f[i][j] = size_t(F(i, j));
+            } else {
+                o.f.resize(F.size());
+                for (size_t i = 0; i < F.size(); i++)
+                    o.f[i].assign(F[i].begin(), F[i].end());
+            }
+        });
+    }
+};
+
+template <> struct type_caster<EdgesArg> {
+    NB_TYPE_CASTER(EdgesArg, const_name("numpy.typing.ArrayLike"))
+    bool from_python(handle src, uint8_t flags, cleanup_list* cl) noexcept {
+        using Arr = nb::ndarray<const int64_t, nb::shape<-1, 2>, nb::c_contig, nb::device::cpu>;
+        return castGeometry<EdgesArg, Arr, std::vector<std::array<int64_t, 2>>>(src, flags, cl, value, [](EdgesArg& o, const auto& E) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(E)>, Arr>) {
+                o.e.resize(E.shape(0));
+                for (size_t i = 0; i < o.e.size(); i++)
+                    o.e[i] = {int(E(i, 0)), int(E(i, 1))};
+            } else {
+                o.e.resize(E.size());
+                for (size_t i = 0; i < E.size(); i++)
+                    o.e[i] = {int(E[i][0]), int(E[i][1])};
+            }
+        });
+    }
+};
+
+} // namespace nanobind::detail
+
+namespace {
 
 // A Python function held by slope. All are dropped while Python still runs.
 struct PyCallable {
@@ -263,14 +338,18 @@ PrimitivePtr wrapAnyQuantity(nb::handle h) {
 
 // A Python function of no argument or of the TimeObject, chosen by its parameters.
 template <class R>
-std::function<R(const TimeObject&)> wrapTimed(nb::callable f, const std::string& label, PrimitiveID owner, R initial) {
-    const bool timed = arity(f) >= 1;
-    auto c = keep(std::move(f), label);
-    c->owner = owner;
-    if (timed)
+std::function<R(const TimeObject&)> wrapTimed(std::shared_ptr<PyCallable> c, R initial) {
+    if (arity(c->fn) >= 1)
         return wrapFunction<R, const TimeObject&>(c, initial);
     auto g = wrapFunction<R>(c, initial);
     return [g](const TimeObject&) { return g(); };
+}
+
+template <class R>
+std::function<R(const TimeObject&)> wrapTimed(nb::callable f, const std::string& label, PrimitiveID owner, R initial) {
+    auto c = keep(std::move(f), label);
+    c->owner = owner;
+    return wrapTimed(c, initial);
 }
 
 // The number of values f gives at each frame picks the uniform type, so f is never called before the deck runs.
@@ -354,8 +433,9 @@ std::vector<std::pair<std::string, path>> localModules() {
         if (!nb::hasattr(mod, "__file__") || mod.attr("__file__").is_none())
             continue;
         const path file = std::filesystem::weakly_canonical(nb::cast<std::string>(mod.attr("__file__")));
+        const path rel = file.lexically_relative(root);
         const std::string f = file.string();
-        if (f.rfind(root.string(), 0) != 0 || f.find("site-packages") != std::string::npos || file.extension() != ".py")
+        if (rel.empty() || *rel.begin() == ".." || f.find("site-packages") != std::string::npos || file.extension() != ".py")
             continue;
         found.push_back({nb::cast<std::string>(name), file});
     }
@@ -495,9 +575,16 @@ bool reloadScript() {
 NB_MODULE(_slope, m) {
     m.doc() = "3D slides on top of your scientific code";
 
+    nb::object sys_modules = nb::module_::import_("sys").attr("modules");
+    // their bindings loaded first would register the same types again, which aborts
+    if (nb::cast<bool>(sys_modules.attr("__contains__")("polyscope_bindings")))
+        throw nb::import_error("import slope before polyscope: slope carries its own polyscope, which the polyscope package then uses");
     auto psb = m.def_submodule("polyscope_bindings", "polyscope bindings sharing slope's polyscope");
     slope_bind_polyscope(psb);
-    nb::module_::import_("sys").attr("modules")["polyscope_bindings"] = psb;
+    // so `import polyscope` finds them, imgui and implot included
+    sys_modules["polyscope_bindings"] = psb;
+    for (const char* sub : {"imgui", "implot"})
+        sys_modules[(std::string("polyscope_bindings.") + sub).c_str()] = psb.attr(sub);
 
     // polyscope-py binds it for point clouds only
     nb::handle surface_mesh = nb::type<polyscope::SurfaceMesh>();
@@ -574,7 +661,8 @@ NB_MODULE(_slope, m) {
     // ---------- Params
     auto params = nb::class_<Params>(m, "Params");
     nb::enum_<Params::Visible>(params, "Visible")
-        .value("None", Params::Visible::None)
+        // "None" is a Python keyword
+        .value("None_", Params::Visible::None)
         .value("Panel", Params::Visible::Panel)
         .value("Handle", Params::Visible::Handle)
         .value("Both", Params::Visible::Both);
@@ -793,10 +881,10 @@ NB_MODULE(_slope, m) {
     m.def("ScreenToWorld", [](const V2& x) { return toArray1(ScreenToWorld(vec2(x[0], x[1]))); }, "x"_a);
 
     nb::class_<Point, PolyscopePrimitive>(m, "Point")
-        // a function gets the TimeObject, t.inner_time being the time of the C++ scalar form
+        // phi() or phi(t), t.inner_time being the time of the C++ scalar form
         .def_static("Add", [](nb::callable phi, scalar rad) {
             auto c = keep(std::move(phi));
-            auto p = Point::Add(DynamicParam(wrapFunction<vec, const TimeObject&>(c, vec::Zero())), rad);
+            auto p = Point::Add(DynamicParam(wrapTimed<vec>(c, vec::Zero())), rad);
             c->owner = p->pid;
             return p;
         }, "phi"_a, "rad"_a = 0.05)
@@ -804,7 +892,7 @@ NB_MODULE(_slope, m) {
         .def("addVector", [](Point& p, nb::callable phi, scalar rad) {
             auto c = keep(std::move(phi));
             c->owner = p.pid;
-            return p.addVector(DynamicParam(wrapFunction<vec, const TimeObject&>(c, vec::Zero())), rad);
+            return p.addVector(DynamicParam(wrapTimed<vec>(c, vec::Zero())), rad);
         }, "phi"_a, "rad"_a = 0.02)
         .def("addVector", [](Point& p, const V3& v, scalar rad) { return p.addVector(toVec(v), rad); }, "v"_a, "rad"_a = 0.02)
         .def("getCurrentPos", [](const Point& p) { return toArray1(p.getCurrentPos()); })
@@ -822,42 +910,34 @@ NB_MODULE(_slope, m) {
             c->owner = curve->pid;
             return curve;
         }, "param"_a, "N"_a = 100, "loop"_a = false, "r"_a = -0.01)
-        .def_static("Add", [](const Points& X, bool loop, scalar r) { return Curve3D::Add(toVecs(X), loop, r); },
+        .def_static("Add", [](const PointsArg& X, bool loop, scalar r) { return Curve3D::Add(X.v, loop, r); },
                     "nodes"_a, "loop"_a = false, "r"_a = -0.01)
         .def("getNodes", [](const Curve3D& c) { return toArray(c.getNodes()); })
-        .def("updateNodes", [](Curve3D& c, const Points& X) { c.updateNodes(toVecs(X)); }, "X"_a)
+        .def("updateNodes", [](Curve3D& c, const PointsArg& X) { c.updateNodes(X.v); }, "X"_a)
         .def("vertexCount", &Curve3D::vertexCount)
         .def_rw("radius", &Curve3D::radius)
         .def_prop_ro("pc", [](Curve3D& c) { return c.pc; }, nb::rv_policy::reference_internal);
 
     nb::class_<PointCloud, PolyscopePrimitive>(m, "PointCloud")
-        .def_static("Add", [](const Points& P, scalar radius) { return PointCloud::Add(toVecs(P), radius); },
+        .def_static("Add", [](const PointsArg& P, scalar radius) { return PointCloud::Add(P.v, radius); },
                     "P"_a, "radius"_a = -1.)
         .def_static("Add", [](const std::string& file, scalar radius) { return PointCloud::Add(file, radius); },
                     "file"_a, "radius"_a = -1.)
         .def("getPoints", [](const PointCloud& c) { return toArray(c.getPoints()); })
-        .def("updateCloud", [](PointCloud& c, const Points& X) { c.updateCloud(toVecs(X)); }, "X"_a)
+        .def("updateCloud", [](PointCloud& c, const PointsArg& X) { c.updateCloud(X.v); }, "X"_a)
         .def("setRadius", [](PointCloud& c, scalar r) { c.setRadius(r); }, "r"_a)
         .def("normalize", &PointCloud::normalize)
         .def("vertexCount", &PointCloud::vertexCount)
         .def_prop_ro("pc", [](PointCloud& c) { return c.pc; }, nb::rv_policy::reference_internal);
 
     nb::class_<CurveNetwork, Curve3D>(m, "CurveNetwork")
-        .def_static("Add", [](const Points& X, const Edges& E, scalar r) {
-            Curve3D::edges e(E.shape(0));
-            for (size_t i = 0; i < e.size(); i++)
-                e[i] = {int(E(i, 0)), int(E(i, 1))};
-            return CurveNetwork::Add(toVecs(X), e, r);
+        .def_static("Add", [](const PointsArg& X, const EdgesArg& E, scalar r) {
+            return CurveNetwork::Add(X.v, E.e, r);
         }, "nodes"_a, "E"_a, "r"_a = -0.01)
-        .def_static("AddSegments", [](const Points& X, scalar r) { return CurveNetwork::AddSegments(toVecs(X), r); },
+        .def_static("AddSegments", [](const PointsArg& X, scalar r) { return CurveNetwork::AddSegments(X.v, r); },
                     "nodes"_a, "r"_a = -0.01)
-        .def("updateEdges", [](CurveNetwork& c, const Edges& E) {
-            Curve3D::edges e(E.shape(0));
-            for (size_t i = 0; i < e.size(); i++)
-                e[i] = {int(E(i, 0)), int(E(i, 1))};
-            c.updateEdges(e);
-        }, "E"_a)
-        .def("updateSegments", [](CurveNetwork& c, const Points& X) { c.updateSegments(toVecs(X)); }, "V"_a);
+        .def("updateEdges", [](CurveNetwork& c, const EdgesArg& E) { c.updateEdges(E.e); }, "E"_a)
+        .def("updateSegments", [](CurveNetwork& c, const PointsArg& X) { c.updateSegments(X.v); }, "V"_a);
 
     using Floats64 = nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
     nb::class_<MeshScalarField, Primitive>(m, "MeshScalarField")
@@ -870,9 +950,9 @@ NB_MODULE(_slope, m) {
         .def_prop_ro("q", [](const MeshScalarField& f) { return f.getQuantity(); }, nb::rv_policy::reference);
 
     nb::class_<VectorField, PolyscopePrimitive>(m, "VectorField")
-        .def_static("Add", [](const Points& X, const Points& V, scalar l) { return VectorField::Add(toVecs(X), toVecs(V), l); },
+        .def_static("Add", [](const PointsArg& X, const PointsArg& V, scalar l) { return VectorField::Add(X.v, V.v, l); },
                     "X"_a, "V"_a, "l"_a)
-        .def_static("AddOnGrid", [](const Points& V) { return VectorField::AddOnGrid(toVecs(V)); }, "V"_a)
+        .def_static("AddOnGrid", [](const PointsArg& V) { return VectorField::AddOnGrid(V.v); }, "V"_a)
         // V(x) is called once per grid point, here
         .def_static("EvalOnGrid", [](nb::callable V, int n, scalar l) {
             return VectorField::EvalOnGrid([&V](vec x) { return fromPython<vec>(V(toArray1(x))); }, n, l);
@@ -919,9 +999,15 @@ NB_MODULE(_slope, m) {
         .def_static("Add", &Shader::Add, "fragment_source"_a, "w"_a = 0, "h"_a = 0)
         .def_static("FromFile", &Shader::FromFile, "file"_a, "w"_a = 0, "h"_a = 0)
         .def("setResolution", &Shader::setResolution, "w"_a, "h"_a)
-        // a numpy array is a uniform array, a tuple or a list a vector
+        // 1 to 4 numbers are a number or a vector, as getCurrentPos() gives them; setArray for a short array
         .def("set", [](Shader& s, const std::string& name, const Floats& a) {
-            s.set(name, std::vector<float>(a.data(), a.data() + a.size()));
+            switch (a.size()) {
+            case 1: s.set(name, double(a(0))); break;
+            case 2: s.set(name, vec2(a(0), a(1))); break;
+            case 3: s.set(name, vec(a(0), a(1), a(2))); break;
+            case 4: s.set(name, RGBA(float(a(0)), float(a(1)), float(a(2)), float(a(3)))); break;
+            default: s.set(name, std::vector<float>(a.data(), a.data() + a.size()));
+            }
         }, "name"_a, "v"_a)
         .def("set", [](Shader& s, const std::string& name, const Points2& a) {
             std::vector<vec2> v(a.shape(0));
@@ -930,6 +1016,17 @@ NB_MODULE(_slope, m) {
             s.set(name, v);
         }, "name"_a, "v"_a)
         .def("set", [](Shader& s, const std::string& name, const Points& a) { s.set(name, toVecs(a)); }, "name"_a, "v"_a)
+        // a float, vec2 or vec3 uniform array whatever its length, from the shape (N,), (N, 2) or (N, 3)
+        .def("setArray", [](Shader& s, const std::string& name, const Floats& a) {
+            s.set(name, std::vector<float>(a.data(), a.data() + a.size()));
+        }, "name"_a, "v"_a)
+        .def("setArray", [](Shader& s, const std::string& name, const Points2& a) {
+            std::vector<vec2> v(a.shape(0));
+            for (size_t i = 0; i < v.size(); i++)
+                v[i] = vec2(a(i, 0), a(i, 1));
+            s.set(name, v);
+        }, "name"_a, "v"_a)
+        .def("setArray", [](Shader& s, const std::string& name, const Points& a) { s.set(name, toVecs(a)); }, "name"_a, "v"_a)
         .def("set", nb::overload_cast<const std::string&, int>(&Shader::set), "name"_a, "v"_a)
         .def("set", nb::overload_cast<const std::string&, double>(&Shader::set), "name"_a, "v"_a)
         .def("set", [](Shader& s, const std::string& name, const V2& v) { s.set(name, vec2(v[0], v[1])); }, "name"_a, "v"_a)
@@ -1010,17 +1107,20 @@ NB_MODULE(_slope, m) {
         .def("clearBuffer", &Shader::clearBuffer, "binding"_a)
         .def("clearBufferData", &Shader::clearBufferData, "binding"_a, "value"_a = 0)
         .def("shareBuffer", [](Shader& s, int b, const ShaderPtr& src, int sb) { s.shareBuffer(b, owned(src), sb); }, "binding"_a, "src"_a, "src_binding"_a)
-        // RGBA floats of shape (h, w, 4), bottom row first, or None before the first frame
+        // RGBA floats of shape (h, w, 4), top row first as in an image, or None before the first frame
         .def("readback", [](const Shader& s, int attachment) -> nb::object {
             std::vector<float> px;
             if (!s.readback(px, attachment))
                 return nb::none();
-            auto* data = new float[px.size()];
-            std::copy(px.begin(), px.end(), data);
-            nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<float*>(p); });
             const size_t w = size_t(s.bufferWidth()), h = px.size() / (4 * std::max<size_t>(w, 1));
+            auto* data = new float[px.size()];
+            // GL reads bottom row first
+            for (size_t r = 0; r < h; r++)
+                std::copy_n(px.begin() + (h - 1 - r) * w * 4, w * 4, data + r * w * 4);
+            nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<float*>(p); });
             return nb::cast(nb::ndarray<nb::numpy, float, nb::ndim<3>>(data, {h, w, 4}, owner));
         }, "attachment"_a = 0)
+        // y counted from the bottom, as in GL
         .def("readbackPixel", [](const Shader& s, int x, int y, int a) { return fromRGBA(s.readbackPixel(x, y, a)); },
              "x"_a, "y"_a, "attachment"_a = 0)
         .def("useSceneDepth", &Shader::useSceneDepth, "on"_a = true)
@@ -1028,13 +1128,13 @@ NB_MODULE(_slope, m) {
         .def("bufferHeight", &Shader::bufferHeight);
 
     nb::class_<Mesh, PolyscopePrimitive>(m, "Mesh")
-        .def_static("Add", [](const Points& V, const Indices& F, bool smooth) { return Mesh::Add(toVecs(V), toFaces(F), smooth); },
+        .def_static("Add", [](const PointsArg& V, const FacesArg& F, bool smooth) { return Mesh::Add(V.v, F.f, smooth); },
                     "V"_a, "F"_a, "smooth"_a = true)
         .def_static("Add", nb::overload_cast<const std::string&, bool>(&Mesh::Add), "objfile"_a, "smooth"_a = true)
-        .def("updateMesh", [](Mesh& mesh, const Points& X) {
-            if (X.shape(0) != mesh.vertexCount())
-                throw std::invalid_argument("updateMesh needs " + std::to_string(mesh.vertexCount()) + " vertices, got " + std::to_string(X.shape(0)));
-            mesh.updateMesh(toVecs(X));
+        .def("updateMesh", [](Mesh& mesh, const PointsArg& X) {
+            if (X.v.size() != mesh.vertexCount())
+                throw std::invalid_argument("updateMesh needs " + std::to_string(mesh.vertexCount()) + " vertices, got " + std::to_string(X.v.size()));
+            mesh.updateMesh(X.v);
         }, "X"_a)
         .def("getVertices", [](const Mesh& mesh) { return toArray(mesh.getVertices()); })
         .def("getFaces", [](const Mesh& mesh) { return toArray(mesh.getFaces()); })
@@ -1054,11 +1154,14 @@ NB_MODULE(_slope, m) {
             argv_storage = *argv;
             if (argv_storage.empty())
                 argv_storage.push_back("python");
-            // a script's folder is its project, unless told otherwise
+            // a script's folder is its project, else the working directory (python -c, Jupyter)
+            const path arg0 = std::filesystem::absolute(argv_storage[0]);
+            const std::string a0 = arg0.string();
+            const bool from_script = arg0.extension() == ".py" && std::filesystem::exists(arg0) &&
+                                     a0.find("site-packages") == std::string::npos && a0.find("dist-packages") == std::string::npos;
             if (std::find(argv_storage.begin(), argv_storage.end(), "--project_path") == argv_storage.end()) {
-                auto script = std::filesystem::absolute(argv_storage[0]);
                 argv_storage.push_back("--project_path");
-                argv_storage.push_back(script.parent_path().string());
+                argv_storage.push_back(from_script ? arg0.parent_path().string() : std::filesystem::current_path().string());
             }
             argv_pointers.clear();
             for (auto& a : argv_storage)
@@ -1066,7 +1169,7 @@ NB_MODULE(_slope, m) {
             argv_pointers.push_back(nullptr);
             deck.init(project_name, deck_file, int(argv_storage.size()), argv_pointers.data());
             hot.deck = &deck;
-            hot.script = std::filesystem::weakly_canonical(std::filesystem::absolute(argv_storage[0]));
+            hot.script = from_script ? std::filesystem::weakly_canonical(arg0) : path();
             hot.first_pid = Primitive::primitives.size();
         }, "project_name"_a, "deck_file"_a, "argv"_a = nb::none())
         .def("registerObject", [](DeckLoader& deck, const std::string& name, PrimitivePtr ptr) {

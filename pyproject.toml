@@ -13,7 +13,7 @@ dependencies = ["numpy"]
 # kept between installs, a fresh dir rebuilds polyscope and friends
 build-dir = "build/python"
 cmake.build-type = "Release"
-build.targets = ["_slope"]
+build.targets = ["_slope", "_slope_stub"]
 install.components = ["python"]
 wheel.packages = ["python/slope"]
 
