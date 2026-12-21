@@ -335,6 +335,8 @@ public:
     void run();
     // The slideshow that the loader owns.
     Slideshow& slideshow();
+    // True once init() made the slideshow.
+    bool ownsSlideshow() const { return owned_show != nullptr; }
 
     DeckLoader();
     ~DeckLoader();
