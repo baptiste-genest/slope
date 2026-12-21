@@ -367,8 +367,17 @@ void DeckLoader::hotReload(Slideshow& show) {
             ReloadErrors::clear(source_path, "deck");
         bool dropped_latex_error = false;
         std::set<PrimitivePtr> dropped_polyscope;
+        // the code gave these once and cannot give them again, so a deck that stops using one keeps it for later
+        std::set<PrimitivePtr> given;
+        for (const auto& [name, pis] : instantiated_objects)
+            if (!object_registry.count(name))
+                given.insert(pis.first);
+        for (const auto& [name, group] : instantiated_groups)
+            if (!group_registry.count(name))
+                for (const auto& [ptr, sis] : group.buffer)
+                    given.insert(ptr);
         for (const auto& p : previously_used) {
-            if (used_primitives.count(p))
+            if (used_primitives.count(p) || given.count(p))
                 continue;
             if (auto l = std::dynamic_pointer_cast<Latex>(p); l && !l->compile_error.empty()) {
                 l->compile_error.clear();
