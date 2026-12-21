@@ -16,6 +16,12 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(SLOPE_PYTHON "Build the slope Python module" OFF)
+if (SLOPE_PYTHON)
+  # every static library ends up inside a shared Python module
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 include(CPM)
 include(eigen)
 # which Eigen slope compiles against; every file including slope must see the same one
@@ -164,6 +170,10 @@ install(DIRECTORY src/shaders/ DESTINATION share/slope/shaders
 
 install(DIRECTORY ${SLOPE_QUERY_BUILD_DIR}/ DESTINATION share/slope/queries
         FILES_MATCHING PATTERN "*.scm")
+
+if (SLOPE_PYTHON)
+  add_subdirectory(python)
+endif()
 
 option(BUILD_SLOPE_TESTS "Build the slope test suite" OFF)
 

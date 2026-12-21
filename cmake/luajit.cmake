@@ -44,10 +44,14 @@ else()
     set(LUAJIT_ENV ${CMAKE_COMMAND} -E env MACOSX_DEPLOYMENT_TARGET=${LUAJIT_MACOS_TARGET})
   endif()
 
+  if (CMAKE_POSITION_INDEPENDENT_CODE)
+    set(LUAJIT_PIC CFLAGS=-fPIC)
+  endif()
+
   add_custom_command(
     OUTPUT ${LUAJIT_LIB}
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${luajit_src_SOURCE_DIR} ${LUAJIT_DIR}
-    COMMAND ${LUAJIT_ENV} ${SLOPE_MAKE} -C ${LUAJIT_DIR} amalg BUILDMODE=static
+    COMMAND ${LUAJIT_ENV} ${SLOPE_MAKE} -C ${LUAJIT_DIR} amalg BUILDMODE=static ${LUAJIT_PIC}
     COMMENT "Building LuaJIT (once)"
     VERBATIM
   )

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind==2.10.2"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "slope"
+version = "0.0.1"
+description = "3D slides on top of your scientific code"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+# kept between installs, a fresh dir rebuilds polyscope and friends
+build-dir = "build/python"
+cmake.build-type = "Release"
+build.targets = ["_slope"]
+install.components = ["python"]
+wheel.packages = ["python/slope"]
+
+[tool.scikit-build.cmake.define]
+SLOPE_PYTHON = "ON"
