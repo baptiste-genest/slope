@@ -370,8 +370,7 @@ public:
     // Puts back the content taken out, when the reload failed.
     void restoreRegistry(Registry r);
 
-    // Calls `reload` when one of the files changes, then builds the slides again if it returns true.
-    // Calling it again with the same key replaces the files and the function.
+    // Calls `reload` when one of the files changes, and rebuilds the slides if it returns true.
     void watchFiles(const std::string& key, const std::vector<path>& files, std::function<bool()> reload);
 
     // Builds the slides of the deck in a SlideManager.
@@ -425,7 +424,7 @@ private:
         std::function<bool()> reload;
     };
     std::map<std::string, Watcher> watchers;
-    // Calls the reload of every watcher whose files changed. True when one of them asks for a rebuild.
+    // True when a watcher whose files changed asks for a rebuild.
     bool watchedFilesReloaded();
     std::map<std::string, ObjectFactory> object_registry;
     std::map<std::string, GroupFactory> group_registry;
