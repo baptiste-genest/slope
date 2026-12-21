@@ -196,7 +196,7 @@ std::shared_ptr<PyCallable> keep(nb::callable f, std::string label = "") {
     return c;
 }
 
-// Points the editor at the line of a failed callback. Defined with the hot reload.
+// Opens the editor at the line of a failed callback.
 void showCallbackError(const std::exception& e);
 // When a failed callback runs again.
 const char* untilWhen();
@@ -229,7 +229,7 @@ vec2 fromPython<vec2>(nb::handle h) {
     return vec2(x[0], x[1]);
 }
 
-// A position given by Python. When it raises, the error is logged once and the last value stays.
+// When the Python function raises, the error is logged once and the last value stays.
 template <class R, class... A>
 std::function<R(A...)> wrapFunction(std::shared_ptr<PyCallable> c, R initial) {
     auto last = std::make_shared<R>(initial);
@@ -301,7 +301,12 @@ size_t arity(nb::handle f) {
 // The registry's own pointer. One made by nanobind holds the Python object, which slope would keep forever.
 template <class T>
 std::shared_ptr<T> owned(const std::shared_ptr<T>& p) {
-    return p ? Primitive::get<T>(p->pid) : p;
+    if (!p)
+        return p;
+    auto mine = Primitive::get<T>(p->pid);
+    if (!mine)
+        throw nb::value_error("this primitive was made by an earlier run of the script, which the reload freed");
+    return mine;
 }
 
 // A primitive with its placement, as at() gives it.
@@ -309,7 +314,7 @@ struct Placed {
     PrimitiveInSlide pis;
 };
 
-// Any polyscope quantity; the Python object of its exact type is rebuilt on demand.
+// Any polyscope quantity, whose Python object of the exact type is rebuilt on demand.
 using AnyQuantity = PolyscopeQuantity<polyscope::Quantity>;
 using VertexVectors = PolyscopeQuantity<polyscope::SurfaceVertexVectorQuantity>;
 std::map<PrimitiveID, std::function<nb::object()>> quantity_objects;
@@ -323,7 +328,12 @@ bool wrapQuantity(nb::handle h, PrimitivePtr& out) {
         out = AddPolyscopeQuantity(q);
     } else {
         auto p = AddPolyscopeQuantity(static_cast<polyscope::Quantity*>(q));
-        quantity_objects[p->pid] = [q] { return nb::cast(q, nb::rv_policy::reference); };
+        // the quantity of that name now, polyscope having maybe replaced it
+        quantity_objects[p->pid] = [w = std::weak_ptr(p)]() -> nb::object {
+            auto p = w.lock();
+            T* now = p ? dynamic_cast<T*>(p->refresh()) : nullptr;
+            return now ? nb::cast(now, nb::rv_policy::reference) : nb::none();
+        };
         out = p;
     }
     return true;
@@ -394,7 +404,7 @@ const std::type_info& defaultUpdaterType() {
     return t;
 }
 
-// kept alive for the whole run, slope may hold on to argv
+// kept alive for the whole run because slope may hold on to argv
 std::vector<std::string> argv_storage;
 std::vector<char*> argv_pointers;
 
@@ -402,9 +412,7 @@ std::vector<char*> argv_pointers;
 
 namespace {
 
-// hot reload of the script
-// The script runs again in the same window when it or a module of its folder is saved.
-// Its DeckLoader() then stands for the live one, and init() and run() do nothing.
+// A saved script runs again in the same window, where its init() and run() do nothing.
 struct HotReload {
     DeckLoader* deck = nullptr;
     path script;
@@ -442,13 +450,18 @@ std::vector<std::pair<std::string, path>> localModules() {
     return found;
 }
 
-void unregisterRange(size_t from, size_t to, const std::set<PrimitivePtr>& keep = {}) {
+// Takes the primitives of [from, to) out of polyscope and out of the registry, so they are freed.
+void forgetRange(size_t from, size_t to, const std::set<PrimitivePtr>& keep = {}) {
     for (size_t i = from; i < to && i < Primitive::primitives.size(); i++) {
         auto& p = Primitive::primitives[i];
-        if (keep.count(p))
+        if (!p || keep.count(p))
             continue;
         if (auto poly = std::dynamic_pointer_cast<PolyscopePrimitive>(p))
             poly->unregisterFromPolyscope();
+        object_names.erase(p->pid);
+        python_updaters.erase(p->pid);
+        quantity_objects.erase(p->pid);
+        p.reset();
     }
 }
 
@@ -460,7 +473,7 @@ void releaseCallablesFrom(size_t from, size_t to) {
                          live_callables.begin() + std::min(to, live_callables.size()));
 }
 
-// Where the error is in the script or one of its modules: the deepest such frame, or where the parse failed.
+// The deepest frame of the error in the script or its modules, or where the parse failed.
 std::pair<path, int> errorLocation(const nb::python_error& e, const std::vector<path>& files) {
     std::pair<path, int> at{hot.script, 0};
     auto mine = [&](nb::handle f) -> std::optional<path> {
@@ -482,7 +495,7 @@ std::pair<path, int> errorLocation(const nb::python_error& e, const std::vector<
     return at;
 }
 
-// files that the last failed reload reported, cleared by the next one that works
+// files the last failure reported, cleared when the next reload starts
 std::set<path> reported_files;
 
 void showCallbackError(const std::exception& e) {
@@ -525,10 +538,17 @@ bool reloadScript() {
     std::vector<path> files{hot.script};
     // edited modules are read again too
     nb::object modules = nb::module_::import_("sys").attr("modules");
+    nb::object cached = nb::module_::import_("importlib.util").attr("cache_from_source");
+    // put back if the run fails, so they stay watched while the previous version runs
+    std::vector<std::pair<std::string, nb::object>> popped;
     for (auto& [name, file] : localModules()) {
         files.push_back(file);
-        if (name != "__main__")
-            modules.attr("pop")(name, nb::none());
+        if (name == "__main__")
+            continue;
+        popped.push_back({name, modules.attr("pop")(name, nb::none())});
+        // a .pyc misses an edit of the same size made within the same second
+        std::error_code ec;
+        std::filesystem::remove(nb::cast<std::string>(cached(file.string())), ec);
     }
     hot.running = true;
     try {
@@ -551,18 +571,20 @@ bool reloadScript() {
             reported_files.insert(hot.script);
         }
         releaseCallablesFrom(callables_before, live_callables.size());
-        unregisterRange(pid_before, Primitive::primitives.size());
+        forgetRange(pid_before, Primitive::primitives.size());
         deck.restoreRegistry(std::move(previous));
+        for (auto& [name, mod] : popped)
+            modules[name.c_str()] = mod;
         watchScript();
         return false;
     }
     hot.running = false;
     releaseCallablesFrom(0, callables_before);
-    // the rebuild takes off what the deck used, what it never used goes one reload later, out of every slide by then
+    // a generation is freed two reloads later, once it is out of every slide
     hot.generations.push_back({pid_before, Primitive::primitives.size()});
     while (hot.generations.size() > 2) {
         auto [from, to] = hot.generations.front();
-        unregisterRange(from, to, deck.usedPrimitives());
+        forgetRange(from, to, deck.usedPrimitives());
         hot.generations.erase(hot.generations.begin());
     }
     watchScript();
@@ -578,7 +600,7 @@ NB_MODULE(_slope, m) {
     nb::object sys_modules = nb::module_::import_("sys").attr("modules");
     // their bindings loaded first would register the same types again, which aborts
     if (nb::cast<bool>(sys_modules.attr("__contains__")("polyscope_bindings")))
-        throw nb::import_error("import slope before polyscope: slope carries its own polyscope, which the polyscope package then uses");
+        throw nb::import_error("import slope before polyscope, which then uses the polyscope inside slope");
     auto psb = m.def_submodule("polyscope_bindings", "polyscope bindings sharing slope's polyscope");
     slope_bind_polyscope(psb);
     // so `import polyscope` finds them, imgui and implot included
@@ -802,7 +824,7 @@ NB_MODULE(_slope, m) {
                 return v;
             }));
         }, "name"_a, "deps"_a, "f"_a)
-        // Snippet.fn("gp_mean")(x); `returns` is the number of results, the C++ return type
+        // `returns` is the number of results, as given by the C++ return type
         .def_static("fn", [](const std::string& name, int returns, nb::handle fallback) {
             if (returns < 1 || returns > 3)
                 throw nb::value_error("a snippet function returns 1, 2 or 3 numbers");
@@ -851,9 +873,9 @@ NB_MODULE(_slope, m) {
     nb::class_<AnyQuantity, Primitive>(m, "PolyscopeQuantity")
         .def_prop_ro("q", [](AnyQuantity& p) { return quantity_objects.at(p.pid)(); });
     nb::class_<VertexVectors, Primitive>(m, "PolyscopeVectorQuantity")
-        .def_prop_ro("q", [](VertexVectors& p) { return p.q; }, nb::rv_policy::reference);
+        .def_prop_ro("q", [](VertexVectors& p) { return p.refresh(); }, nb::rv_policy::reference);
     nb::class_<Point::VectorQuantity, Primitive>(m, "PointVector")
-        .def_prop_ro("q", [](Point::VectorQuantity& p) { return p.q; }, nb::rv_policy::reference);
+        .def_prop_ro("q", [](Point::VectorQuantity& p) { return p.refresh(); }, nb::rv_policy::reference);
 
     namespace ps = polyscope;
     m.def("AddPolyscopeQuantity", [](nb::handle q) {
@@ -953,7 +975,7 @@ NB_MODULE(_slope, m) {
         .def_static("Add", [](const PointsArg& X, const PointsArg& V, scalar l) { return VectorField::Add(X.v, V.v, l); },
                     "X"_a, "V"_a, "l"_a)
         .def_static("AddOnGrid", [](const PointsArg& V) { return VectorField::AddOnGrid(V.v); }, "V"_a)
-        // V(x) is called once per grid point, here
+        // V(x) is called once per grid point
         .def_static("EvalOnGrid", [](nb::callable V, int n, scalar l) {
             return VectorField::EvalOnGrid([&V](vec x) { return fromPython<vec>(V(toArray1(x))); }, n, l);
         }, "V"_a, "n"_a = 10, "l"_a = 1);
@@ -975,7 +997,7 @@ NB_MODULE(_slope, m) {
 
     nb::class_<PointCloudTransparencyQuantity, Primitive>(m, "PointCloudTransparencyQuantity")
         .def_static("Add", [](polyscope::PointCloudScalarQuantity* q) { return PointCloudTransparencyQuantity::Add(q); }, "q"_a)
-        .def_prop_ro("q", [](const PointCloudTransparencyQuantity& p) { return p.q; }, nb::rv_policy::reference);
+        .def_prop_ro("q", [](PointCloudTransparencyQuantity& p) { return p.refresh(); }, nb::rv_policy::reference);
 
     auto toPlaced = [](const ScreenPrimitiveInSlide& p) { return Placed{{p.first, p.second}}; };
     nb::class_<ScreenPrimitive, Primitive>(m, "ScreenPrimitive")
@@ -999,7 +1021,7 @@ NB_MODULE(_slope, m) {
         .def_static("Add", &Shader::Add, "fragment_source"_a, "w"_a = 0, "h"_a = 0)
         .def_static("FromFile", &Shader::FromFile, "file"_a, "w"_a = 0, "h"_a = 0)
         .def("setResolution", &Shader::setResolution, "w"_a, "h"_a)
-        // 1 to 4 numbers are a number or a vector, as getCurrentPos() gives them; setArray for a short array
+        // 1 to 4 numbers make a number or a vector, so a short uniform array goes through setArray
         .def("set", [](Shader& s, const std::string& name, const Floats& a) {
             switch (a.size()) {
             case 1: s.set(name, double(a(0))); break;
