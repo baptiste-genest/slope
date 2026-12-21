@@ -23,9 +23,23 @@ def rss_mb():
         if line.startswith("VmRSS"):
             return int(line.split()[1]) / 1024
 
+# GPU memory of this process, as the DRM driver reports it, None when it does not
+def gpu_mb():
+    clients = {}
+    for fd in os.listdir("/proc/self/fdinfo"):
+        try:
+            lines = open(f"/proc/self/fdinfo/{fd}").read().splitlines()
+        except OSError:
+            continue
+        info = dict(line.split(":", 1) for line in lines if ":" in line)
+        if "drm-client-id" in info:
+            kib = [int(v.split()[0]) for k, v in info.items() if k.startswith("drm-memory-")]
+            clients[info["drm-client-id"]] = sum(kib) / 1024
+    return sum(clients.values()) if clients else None
+
 log_file = here / "log.json"
 log = json.loads(log_file.read_text()) if log_file.exists() else []
-log.append({"gen": gen, "value": helper.VALUE, "rss": rss_mb()})
+log.append({"gen": gen, "value": helper.VALUE, "rss": rss_mb(), "gpu": gpu_mb()})
 log_file.write_text(json.dumps(log))
 
 deck = slope.DeckLoader()
@@ -34,6 +48,9 @@ deck.init("hot", "deck.yaml")
 # heavy enough that a generation kept alive shows in the memory
 N = 300_000
 blob = slope.Mesh.Add(np.random.rand(N, 3), np.arange(N).reshape(-1, 3))
+# 64 MB of float target
+fx = slope.Shader.Add("void main() { fragColor = vec4(1.); }", 2048, 2048)
+fx.setFloatBuffer()
 start = time.time()
 done = set()
 
@@ -66,12 +83,13 @@ if gen == 2:
 
 blob.updater = step
 deck.registerObject("blob", blob)
+deck.registerObject("fx", fx)
 deck.run()
 '''
 
 
 def test_reload(deck, tmp_path):
-    run = deck(SCRIPT, "slides:\n  - frame:\n    - object: blob\n", export=False,
+    run = deck(SCRIPT, "slides:\n  - frame:\n    - object: blob\n    - object: fx\n      at: CENTER\n", export=False,
                files={"helper.py": "VALUE = 1\n"}, timeout=60)
     assert run.results is not None, run.log
     r = run.results
@@ -89,3 +107,11 @@ def test_reload(deck, tmp_path):
     # a kept generation leaves at least slope's copy of the vertices, polyscope freeing its own buffers
     vertices_mb = 300_000 * 3 * 8 / 2**20
     assert growth < vertices_mb / 2, rss
+
+    # measured from generation 2, the first one runs before the window exists
+    gpu = [g["gpu"] for g in r["log"]]
+    if gpu[4] is not None:
+        gpu_growth = (gpu[-1] - gpu[4]) / (len(gpu) - 5)
+        print("gpu per generation", [round(x) for x in gpu[1:]], "growth per reload", round(gpu_growth, 1))
+        # a kept shader holds its 64 MB target
+        assert gpu_growth < 16, gpu

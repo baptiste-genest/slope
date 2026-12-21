@@ -458,6 +458,8 @@ void forgetRange(size_t from, size_t to, const std::set<PrimitivePtr>& keep = {}
             continue;
         if (auto poly = std::dynamic_pointer_cast<PolyscopePrimitive>(p))
             poly->unregisterFromPolyscope();
+        if (auto shader = std::dynamic_pointer_cast<Shader>(p))
+            shader->releaseGL();
         object_names.erase(p->pid);
         python_updaters.erase(p->pid);
         quantity_objects.erase(p->pid);
