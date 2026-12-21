@@ -51,3 +51,5 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 The webcam is not available on Windows yet.
+
+LaTeX, ImageMagick, Ghostscript and ffmpeg are looked for when slope runs, so they can be installed or moved after the build. Point at one slope does not find with `SLOPE_PDFLATEX`, `SLOPE_MAGICK`, `SLOPE_GHOSTSCRIPT`, `SLOPE_FFMPEG` or `SLOPE_FFPROBE`.
