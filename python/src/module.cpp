@@ -621,6 +621,17 @@ NB_MODULE(_slope, m) {
 
     nb::module_::import_("atexit").attr("register")(nb::cpp_function([] { releaseCallables(); }));
 
+    // polyscope's own message does not say what to call
+    nb::register_exception_translator([](const std::exception_ptr& p, void*) {
+        try {
+            std::rethrow_exception(p);
+        } catch (const std::runtime_error& e) {
+            if (std::string(e.what()).find("Polyscope has not been initialized") == std::string::npos)
+                throw;
+            PyErr_SetString(PyExc_RuntimeError, "call deck.init(project_name, deck_file) before making 3D objects");
+        }
+    });
+
     nb::class_<TimeObject>(m, "TimeObject")
         .def_ro("from_begin", &TimeObject::from_begin)
         .def_ro("from_action", &TimeObject::from_action)
@@ -1173,6 +1184,8 @@ NB_MODULE(_slope, m) {
                         std::optional<std::vector<std::string>> argv) {
             if (hot.running)
                 return;
+            if (deck.ownsSlideshow())
+                throw std::runtime_error("deck.init() was already called");
             if (!argv)
                 argv = nb::cast<std::vector<std::string>>(nb::module_::import_("sys").attr("argv"));
             argv_storage = *argv;
@@ -1215,6 +1228,8 @@ NB_MODULE(_slope, m) {
         .def("run", [](DeckLoader& deck) {
             if (hot.running)
                 return;
+            if (!deck.ownsSlideshow())
+                throw std::runtime_error("call deck.init(project_name, deck_file) before deck.run()");
             // a script started from a file runs again when it is saved
             if (&deck == hot.deck && !Options::ExportMode && hot.script.extension() == ".py" && std::filesystem::exists(hot.script)) {
                 hot.generations.push_back({hot.first_pid, Primitive::primitives.size()});
