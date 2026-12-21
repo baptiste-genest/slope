@@ -104,30 +104,66 @@ private:
     // Sends the current color to polyscope.
     void syncColor();
 };
+// Finds its quantity again by name, since polyscope deletes a quantity when another of that name is added.
+template <class T>
+class QuantityByName {
+public:
+    T* q = nullptr;
+
+    // Finds the quantity of that name on its structure, null once either is gone.
+    T* refresh() {
+        q = polyscope::hasStructure(type, structure)
+                ? dynamic_cast<T*>(polyscope::getStructure(type, structure)->getQuantity(name))
+                : nullptr;
+        return q;
+    }
+
+protected:
+    void track(T* ptr) {
+        q = ptr;
+        type = ptr->parent.typeName();
+        structure = ptr->parent.name;
+        name = ptr->name;
+    }
+
+private:
+    std::string type, structure, name;
+};
+
 // Shows a polyscope quantity, such as a scalar field, during its slides.
 template <class T>
-class PolyscopeQuantity : public Primitive {
+class PolyscopeQuantity : public Primitive, public QuantityByName<T> {
 public:
     using PCQuantityPtr = std::shared_ptr<PolyscopeQuantity>;
+    using QuantityByName<T>::q;
+    using QuantityByName<T>::refresh;
     // Wraps the quantity and hides it until its slide.
     static PCQuantityPtr Add(T* ptr) {
         auto rslt = NewPrimitive<PolyscopeQuantity<T>>();
-        rslt->q = ptr;
+        rslt->track(ptr);
         rslt->q->setEnabled(false);
         return rslt;
     }
 
     // Primitive interface
 public:
-    T* q;
-    void draw(const TimeObject& time, const StateInSlide& sis) override { q->setEnabled(true); }
-    void playIntro(const TimeObject& t, const StateInSlide& sis) override { q->setEnabled(true); }
+    void draw(const TimeObject& time, const StateInSlide& sis) override {
+        if (refresh())
+            q->setEnabled(true);
+    }
+    void playIntro(const TimeObject& t, const StateInSlide& sis) override {
+        if (refresh())
+            q->setEnabled(true);
+    }
     // A quantity cannot fade, so it stays visible until the end of the outro.
     void playOutro(const TimeObject& t, const StateInSlide& sis) override {
-        if (t.transition_parameter > 0.95)
+        if (t.transition_parameter > 0.95 && refresh())
             q->setEnabled(false);
     }
-    void forceDisable() override { q->setEnabled(false); }
+    void forceDisable() override {
+        if (refresh())
+            q->setEnabled(false);
+    }
     bool isScreenSpace() const override { return false; }
 };
 
@@ -139,13 +175,14 @@ static PolyscopeQuantity<T>::PCQuantityPtr AddPolyscopeQuantity(T* ptr) {
 
 // Vector fields grow from zero length during the intro and shrink during the outro.
 template <>
-class PolyscopeQuantity<polyscope::SurfaceVertexVectorQuantity> : public Primitive {
+class PolyscopeQuantity<polyscope::SurfaceVertexVectorQuantity> : public Primitive,
+                                                                  public QuantityByName<polyscope::SurfaceVertexVectorQuantity> {
 public:
     using T = polyscope::SurfaceVertexVectorQuantity;
     using PCQuantityPtr = std::shared_ptr<PolyscopeQuantity<T>>;
     static PCQuantityPtr Add(T* ptr) {
         auto rslt = NewPrimitive<PolyscopeQuantity<T>>();
-        rslt->q = ptr;
+        rslt->track(ptr);
         rslt->q->setEnabled(false);
         rslt->l0 = ptr->getVectorLengthScale();
         return rslt;
@@ -154,32 +191,41 @@ public:
     // Primitive interface
 public:
     scalar l0;
-    T* q;
     void draw(const TimeObject& time, const StateInSlide& sis) override {
+        if (!refresh())
+            return;
         q->setEnabled(true);
         q->setVectorLengthScale(l0, false);
     }
     void playIntro(const TimeObject& t, const StateInSlide& sis) override {
+        if (!refresh())
+            return;
         q->setVectorLengthScale(l0 * t.transition_parameter, false);
         q->setEnabled(true);
     }
     void playOutro(const TimeObject& t, const StateInSlide& sis) override {
+        if (!refresh())
+            return;
         q->setVectorLengthScale(l0 * (1 - t.transition_parameter), false);
         if (t.transition_parameter > 0.95)
             q->setEnabled(false);
     }
-    void forceDisable() override { q->setEnabled(false); }
+    void forceDisable() override {
+        if (refresh())
+            q->setEnabled(false);
+    }
     bool isScreenSpace() const override { return false; }
 };
 
 template <>
-class PolyscopeQuantity<polyscope::SurfaceVertexParameterizationQuantity> : public Primitive {
+class PolyscopeQuantity<polyscope::SurfaceVertexParameterizationQuantity> : public Primitive,
+                                                                           public QuantityByName<polyscope::SurfaceVertexParameterizationQuantity> {
 public:
     using T = polyscope::SurfaceVertexParameterizationQuantity;
     using PCQuantityPtr = std::shared_ptr<PolyscopeQuantity<T>>;
     static PCQuantityPtr Add(T* ptr) {
         auto rslt = NewPrimitive<PolyscopeQuantity<T>>();
-        rslt->q = ptr;
+        rslt->track(ptr);
         rslt->q->setEnabled(false);
         return rslt;
     }
@@ -187,18 +233,22 @@ public:
     // Primitive interface
 public:
     scalar l0;
-    T* q;
     void draw(const TimeObject& time, const StateInSlide& sis) override {
-        q->setEnabled(true);
+        if (refresh())
+            q->setEnabled(true);
     }
     void playIntro(const TimeObject& t, const StateInSlide& sis) override {
-        q->setEnabled(true);
+        if (refresh())
+            q->setEnabled(true);
     }
     void playOutro(const TimeObject& t, const StateInSlide& sis) override {
-        if (t.transition_parameter > 0.95)
+        if (t.transition_parameter > 0.95 && refresh())
             q->setEnabled(false);
     }
-    void forceDisable() override { q->setEnabled(false); }
+    void forceDisable() override {
+        if (refresh())
+            q->setEnabled(false);
+    }
     bool isScreenSpace() const override { return false; }
 };
 

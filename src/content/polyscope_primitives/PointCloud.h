@@ -60,29 +60,34 @@ public:
 };
 
 // Uses a scalar quantity of a point cloud as its transparency during the slides.
-class PointCloudTransparencyQuantity : public Primitive {
+class PointCloudTransparencyQuantity : public Primitive, public QuantityByName<polyscope::PointCloudScalarQuantity> {
 public:
     using T = polyscope::PointCloudScalarQuantity;
     using Ptr = std::shared_ptr<PointCloudTransparencyQuantity>;
     static Ptr Add(T* ptr) {
         auto rslt = NewPrimitive<PointCloudTransparencyQuantity>();
-        rslt->q = ptr;
+        rslt->track(ptr);
         return rslt;
     }
 
     // Primitive interface
 public:
-    T* q;
     void draw(const TimeObject& time, const StateInSlide& sis) override {
-        q->parent.setTransparencyQuantity(q);
+        if (refresh())
+            q->parent.setTransparencyQuantity(q);
     }
     void playIntro(const TimeObject& t, const StateInSlide& sis) override {
-        q->parent.setTransparencyQuantity(q);
+        if (refresh())
+            q->parent.setTransparencyQuantity(q);
     }
     void playOutro(const TimeObject& t, const StateInSlide& sis) override {
-        q->parent.clearTransparencyQuantity();
+        if (refresh())
+            q->parent.clearTransparencyQuantity();
     }
-    void forceDisable() override { q->parent.clearTransparencyQuantity(); }
+    void forceDisable() override {
+        if (refresh())
+            q->parent.clearTransparencyQuantity();
+    }
     bool isScreenSpace() const override { return false; }
 };
 
