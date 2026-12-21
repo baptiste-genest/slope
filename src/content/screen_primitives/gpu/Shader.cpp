@@ -1066,10 +1066,14 @@ void Shader::bindF(const std::string& n, std::function<float(const TimeObject&)>
     uniforms[n] = [f](int l, const TimeObject& t) { gl().Uniform1f(l, f(t)); };
 }
 void Shader::bindDynamic(const std::string& n, std::function<int(scalar*)> f) {
-    uniforms[n] = [f](int loc, const TimeObject&) {
+    bindDynamic(n, [f](const TimeObject&, scalar* v) { return f(v); });
+}
+
+void Shader::bindDynamic(const std::string& n, std::function<int(const TimeObject&, scalar*)> f) {
+    uniforms[n] = [f](int loc, const TimeObject& t) {
         scalar v[4] = {0, 0, 0, 0};
         auto& g = gl();
-        switch (f(v)) {
+        switch (f(t, v)) {
         case 1:
             g.Uniform1f(loc, float(v[0]));
             break;

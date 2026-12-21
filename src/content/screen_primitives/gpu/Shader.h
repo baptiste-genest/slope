@@ -206,6 +206,8 @@ public:
     // Sets a live uniform whose number of components is known only when it is read, like a snippet variable.
     // The callable fills up to four components and returns how many. Returning 0 uploads nothing.
     void bindDynamic(const std::string& name, std::function<int(scalar*)> f);
+    // Same, for a callable that also takes the TimeObject of the primitive.
+    void bindDynamic(const std::string& name, std::function<int(const TimeObject&, scalar*)> f);
     // Sets a live uniform from the snippet variable or parameter with the same name.
     // A bare "uniforms: - reveal" entry of a deck does this.
     // Use it for a shader that the deck did not create, for example one with an updater.
