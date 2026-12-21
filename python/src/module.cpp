@@ -50,6 +50,19 @@ nb::ndarray<nb::numpy, double, nb::shape<-1, 3>> toArray(const vecs& V) {
     return {data, {V.size(), 3}, owner};
 }
 
+nb::ndarray<nb::numpy, int64_t, nb::ndim<2>> toArray(const Faces& F) {
+    size_t k = F.empty() ? 3 : F[0].size();
+    for (const auto& f : F)
+        if (f.size() != k)
+            throw std::invalid_argument("getFaces needs faces of a single size");
+    auto* data = new int64_t[F.size() * k];
+    for (size_t i = 0; i < F.size(); i++)
+        for (size_t j = 0; j < k; j++)
+            data[k * i + j] = int64_t(F[i][j]);
+    nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<int64_t*>(p); });
+    return {data, {F.size(), k}, owner};
+}
+
 // A Python function held by slope. All are dropped while Python still runs.
 struct PyCallable {
     nb::object fn;
@@ -162,6 +175,7 @@ NB_MODULE(_slope, m) {
             mesh.updateMesh(toVecs(X));
         }, "X"_a)
         .def("getVertices", [](const Mesh& mesh) { return toArray(mesh.getVertices()); })
+        .def("getFaces", [](const Mesh& mesh) { return toArray(mesh.getFaces()); })
         .def("vertexCount", &Mesh::vertexCount)
         .def("setSmooth", &Mesh::setSmooth, "set"_a)
         .def("normalize", &Mesh::normalize)
