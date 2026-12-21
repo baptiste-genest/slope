@@ -961,6 +961,36 @@ Shader::~Shader() {
     }
 }
 
+void Shader::releaseGL() {
+    auto& g = gl();
+    if (g.ok) {
+        for (auto& [name, t] : textures)
+            if (t.kind == Texture::Kind::Image && t.image_tex)
+                g.DeleteTextures(1, &t.image_tex);
+        for (auto& T : buf) {
+            for (auto& tex : T.tex)
+                if (tex)
+                    g.DeleteTextures(1, &tex);
+            if (T.fbo)
+                g.DeleteFramebuffers(1, &T.fbo);
+        }
+        // a buffer shared with another shader stays theirs
+        for (auto& [binding, b] : ssbos)
+            if (b && b.use_count() == 1 && b->id)
+                g.DeleteBuffers(1, &b->id);
+        if (program)
+            g.DeleteProgram(program);
+        if (vao)
+            g.DeleteVertexArrays(1, &vao);
+    }
+    textures.clear();
+    ssbos.clear();
+    buf[0] = buf[1] = Target{};
+    program = vao = 0;
+    gl_ready = compiled = false;
+    needs_recompile = true;
+}
+
 // Does this source use the scene-depth API? Whole identifiers only, blind to
 // comments, and scanned on the shader's own text (not the expanded #include
 // tree) so that merely including <camera.glsl> does not switch this on deck-wide.

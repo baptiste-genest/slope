@@ -149,6 +149,8 @@ class Shader : public ScreenPrimitive {
 public:
     Shader() {}
     ~Shader();
+    // Frees the GL objects that ~Shader leaves to the driver, while the context is current.
+    void releaseGL();
 
     // Builds a shader from source text. w and h set the resolution of the offscreen rendering.
     // Leave them out, or give 0 or less, to use the size of the slide, which follows the window.
