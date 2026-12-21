@@ -189,6 +189,62 @@ void DeckLoader::registerObject(const std::string& name, const PrimitiveGroup& g
     instantiated_groups[name] = group;
 }
 
+DeckLoader::Registry DeckLoader::takeRegistry() {
+    Registry r{std::move(object_registry), std::move(group_registry), std::move(instantiated_objects),
+               std::move(instantiated_groups), std::move(placer_registry)};
+    object_registry.clear();
+    group_registry.clear();
+    instantiated_objects.clear();
+    instantiated_groups.clear();
+    placer_registry.clear();
+    return r;
+}
+
+void DeckLoader::restoreRegistry(Registry r) {
+    object_registry = std::move(r.object_factories);
+    group_registry = std::move(r.group_factories);
+    instantiated_objects = std::move(r.objects);
+    instantiated_groups = std::move(r.groups);
+    placer_registry = std::move(r.placers);
+}
+
+void DeckLoader::watchFiles(const std::string& key, const std::vector<path>& files, std::function<bool()> reload) {
+    Watcher& w = watchers[key];
+    std::map<path, std::filesystem::file_time_type> times;
+    for (const auto& f : files) {
+        auto it = w.files.find(f);
+        std::error_code ec;
+        times[f] = it != w.files.end() ? it->second : std::filesystem::last_write_time(f, ec);
+    }
+    w.files = std::move(times);
+    w.reload = std::move(reload);
+}
+
+bool DeckLoader::watchedFilesReloaded() {
+    static auto last_refresh = Time::now();
+    if (watchers.empty() || TimeFrom(last_refresh) < 0.2)
+        return false;
+    last_refresh = Time::now();
+    bool rebuild = false;
+    for (auto& [key, w] : watchers) {
+        bool changed = false;
+        for (auto& [file, time] : w.files) {
+            std::error_code ec;
+            auto t = std::filesystem::last_write_time(file, ec);
+            if (!ec && time < t) {
+                time = t;
+                changed = true;
+            }
+        }
+        // the reload may watch other files, so the watcher is looked up again after it
+        if (changed) {
+            auto reload = w.reload;
+            rebuild |= reload && reload();
+        }
+    }
+    return rebuild;
+}
+
 void DeckLoader::parse() {
     if (!io::file_exists(source_path))
         throw std::runtime_error("did not find deck file " + source_path.string());
@@ -255,11 +311,12 @@ void DeckLoader::hotReload(Slideshow& show) {
         }
     bool deck_changed = sourceModified();
     bool cams_changed = camerasModified();
+    bool files_changed = watchedFilesReloaded();
     // a "load:" of a key the json did not have fails the build, so a fixed
     // json has to rebuild the deck and not only refresh the latex content
     bool latex_changed = LatexLoader::generation != latex_generation;
     latex_generation = LatexLoader::generation;
-    if (!deck_changed && !cams_changed && !latex_changed)
+    if (!deck_changed && !cams_changed && !latex_changed && !files_changed)
         return;
     // saving the deck is what asks for a name, and the rebuild below can take
     // a latex compile, so the paste is ready before any of that starts
@@ -267,7 +324,7 @@ void DeckLoader::hotReload(Slideshow& show) {
         show.copyLabelSuggestion(true);
 
     spdlog::info("{} changed, rebuilding slides...",
-                 deck_changed ? "deck file" : (cams_changed ? "camera view" : "latex source"));
+                 deck_changed ? "deck file" : (cams_changed ? "camera view" : (files_changed ? "watched file" : "latex source")));
     // a fixed formula's old, broken Latex primitive lingers forever in Primitive::primitives
     const std::set<PrimitivePtr> previously_used = used_primitives;
     ReloadErrors::clearMissing();

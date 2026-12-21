@@ -357,6 +357,23 @@ public:
     //   deck.registerPlacer("cursor", []{ return myTrackedThing(); });
     void registerPlacer(const std::string& name, const std::function<vec2()>& placer);
 
+    // Content given by registerObject() and registerPlacer().
+    struct Registry {
+        std::map<std::string, ObjectFactory> object_factories;
+        std::map<std::string, GroupFactory> group_factories;
+        std::map<std::string, PrimitiveInSlide> objects;
+        std::map<std::string, PrimitiveGroup> groups;
+        std::map<std::string, std::function<vec2()>> placers;
+    };
+    // Takes the registered content out, so that a reloaded script registers it again.
+    Registry takeRegistry();
+    // Puts back the content taken out, when the reload failed.
+    void restoreRegistry(Registry r);
+
+    // Calls `reload` when one of the files changes, then builds the slides again if it returns true.
+    // Calling it again with the same key replaces the files and the function.
+    void watchFiles(const std::string& key, const std::vector<path>& files, std::function<bool()> reload);
+
     // Builds the slides of the deck in a SlideManager.
     void build(SlideManager& show);
 
@@ -403,6 +420,13 @@ private:
     std::map<std::string, CameraEntry> camera_cache;
     // True when a view file changed.
     bool camerasModified();
+    struct Watcher {
+        std::map<path, std::filesystem::file_time_type> files;
+        std::function<bool()> reload;
+    };
+    std::map<std::string, Watcher> watchers;
+    // Calls the reload of every watcher whose files changed. True when one of them asks for a rebuild.
+    bool watchedFilesReloaded();
     std::map<std::string, ObjectFactory> object_registry;
     std::map<std::string, GroupFactory> group_registry;
     std::map<std::string, PrimitiveInSlide> instantiated_objects;
