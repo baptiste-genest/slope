@@ -54,11 +54,10 @@ struct Options {
     /// Hide the slide number in the bottom right corner (--no_slide_numbers)
     static bool HideSlideNumbers;
 
-    /// Latex paths
+    /// Where the build found the external programs, tried first by toolPath()
     static std::string PathToPDFLATEX;
     static std::string PathToCONVERT;
-
-    /// Video decoding, optional. A bare name is searched in PATH
+    static std::string PathToGHOSTSCRIPT;
     static std::string PathToFFMPEG;
     static std::string PathToFFPROBE;
 

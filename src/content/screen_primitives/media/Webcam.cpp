@@ -1,4 +1,5 @@
 #include "content/screen_primitives/media/Webcam.h"
+#include "content/config/ExternalTools.h"
 
 #include "content/config/Options.h"
 
@@ -25,7 +26,7 @@ Webcam::Webcam(const std::string& device, const VideoInfo& info,
       input_format_(input_format) {}
 
 std::vector<std::string> Webcam::inputArgs(int64_t) const {
-    std::vector<std::string> args{Options::PathToFFMPEG, "-nostdin", "-loglevel", "error",
+    std::vector<std::string> args{toolPath(Tool::FFmpeg), "-nostdin", "-loglevel", "error",
                                   "-f", "v4l2"};
     if (!input_format_.empty()) {
         args.push_back("-input_format");

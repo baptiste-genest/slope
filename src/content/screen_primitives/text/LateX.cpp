@@ -1,4 +1,5 @@
 #include "content/screen_primitives/text/LateX.h"
+#include "content/config/ExternalTools.h"
 #include "content/config/ReloadErrors.h"
 #include <spdlog/spdlog.h>
 #include "content/config/Options.h"
@@ -499,7 +500,7 @@ void slope::GenerateLatex(const path& filename,
     }
 
     std::string latex_cmd = fmt::format("{} -interaction=nonstopmode -halt-on-error -no-shell-escape -output-directory={} {} >> {} 2>&1",
-                                        quote(Options::PathToPDFLATEX),
+                                        quote(toolPath(Tool::PdfLatex)),
                                         quote(Options::CachePath),
                                         quote(tex_file.string()),
                                         quote(Options::LogPath));
@@ -512,7 +513,7 @@ void slope::GenerateLatex(const path& filename,
 
     // settings before the input, operators after, ImageMagick 7 requires it
     std::string convert_cmd = fmt::format("{} -density {} -quality 100 {} -trim -bordercolor none -border {} -colorspace sRGB {} >> {} 2>&1",
-                                          quote(Options::PathToCONVERT),
+                                          quote(toolPath(Tool::Magick)),
                                           Options::PDFtoPNGDensity,
                                           quote(pdf_file.string()),
                                           borderPx(),
@@ -539,7 +540,7 @@ void slope::GenerateLatex(const path& filename,
 static std::string pdflatexCmd(const std::string& tex) {
     using namespace slope;
     return fmt::format("{} -interaction=nonstopmode -halt-on-error -no-shell-escape -output-directory={} {} >> {} 2>&1",
-                       quote(Options::PathToPDFLATEX), quote(Options::CachePath),
+                       quote(toolPath(Tool::PdfLatex)), quote(Options::CachePath),
                        quote(tex), quote(Options::LogPath));
 }
 
@@ -573,11 +574,11 @@ static void CompileGroup(bool white, const std::vector<const slope::LatexJob*>& 
     }
 
     bool ok = runCommand(fmt::format("{} -interaction=nonstopmode -halt-on-error -no-shell-escape -output-directory={} {} >> {} 2>&1",
-                                     quote(Options::PathToPDFLATEX), quote(Options::CachePath),
+                                     quote(toolPath(Tool::PdfLatex)), quote(Options::CachePath),
                                      quote(job + ".tex"), quote(Options::LogPath))) == 0;
     if (ok)
         ok = runCommand(fmt::format("{} -density {} -quality 100 {} -trim -bordercolor none -border {} -colorspace sRGB -scene 0 {} >> {} 2>&1",
-                                    quote(Options::PathToCONVERT), Options::PDFtoPNGDensity,
+                                    quote(toolPath(Tool::Magick)), Options::PDFtoPNGDensity,
                                     quote(job + ".pdf"), borderPx(),
                                     quote(job + "-%d.png"),
                                     quote(Options::LogPath))) == 0;

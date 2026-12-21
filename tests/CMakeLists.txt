@@ -67,3 +67,8 @@ if (NOT EMSCRIPTEN)
     message(STATUS "web_export test left out, it needs Emscripten")
   endif()
 endif()
+
+add_executable(test_external_tools test_external_tools.cpp)
+target_link_libraries(test_external_tools PRIVATE slope)
+add_test(NAME external_tools COMMAND test_external_tools)
+set_tests_properties(external_tools PROPERTIES SKIP_RETURN_CODE 125)

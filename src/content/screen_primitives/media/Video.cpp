@@ -1,4 +1,5 @@
 #include "content/screen_primitives/media/Video.h"
+#include "content/config/ExternalTools.h"
 
 #include "content/config/Options.h"
 #include "content/config/io.h"
@@ -419,14 +420,14 @@ VideoInfo probeVideo(const std::string& file) {
     info.fps = 30; // the browser does not tell, and plays by time and not by frame
     return info;
 #endif
-    std::string raw = runCapture({Options::PathToFFPROBE, "-v", "error", "-select_streams", "v:0",
+    std::string raw = runCapture({toolPath(Tool::FFprobe), "-v", "error", "-select_streams", "v:0",
                                   "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,duration,nb_frames",
                                   "-show_entries", "format=duration",
                                   "-of", "default=nw=1", file});
 
     if (raw.empty()) {
         spdlog::error("[video] {} could not read {}, missing file or no video stream?",
-                      Options::PathToFFPROBE, file);
+                      toolPath(Tool::FFprobe), file);
         return info;
     }
 
@@ -521,7 +522,7 @@ static std::shared_ptr<T> probeAndBuild(const std::string& file, int decode_widt
     if (!info.valid())
         throw std::runtime_error("[video] \"" + path + "\" is missing or has no video stream "
                                                        "(read with " +
-                                 Options::PathToFFPROBE + ")");
+                                 toolPath(Tool::FFprobe) + ")");
 
     // never decode more pixels than the screen shows
     int cap = (decode_width > 0) ? decode_width : int(Options::ScreenResolutionWidth);
@@ -710,7 +711,7 @@ std::vector<std::string> Video::inputArgs(int64_t start_frame) const {
         t0 = std::min(double(start_frame) / info_.fps, info_.duration);
     // with neither, -ss could land past the end, so start from the top
 
-    std::vector<std::string> args{Options::PathToFFMPEG, "-nostdin", "-loglevel", "error"};
+    std::vector<std::string> args{toolPath(Tool::FFmpeg), "-nostdin", "-loglevel", "error"};
     if (loop_) {
         args.push_back("-stream_loop");
         args.push_back("-1");
@@ -749,7 +750,7 @@ std::shared_ptr<Video::Stream> Video::startStream(int64_t start_frame) {
 
     Child c;
     if (!spawn(args, c)) {
-        spdlog::error("[video] could not start {}", Options::PathToFFMPEG);
+        spdlog::error("[video] could not start {}", toolPath(Tool::FFmpeg));
         return nullptr;
     }
     s->child = c;

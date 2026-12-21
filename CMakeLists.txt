@@ -51,7 +51,8 @@ include(treesitter)
 ## External tools configuration
 if (NOT EMSCRIPTEN) # none of them runs in a browser
 find_package(OpenGL REQUIRED)
-find_package(LATEX COMPONENTS PDFLATEX REQUIRED)
+# only tried first, since ExternalTools.cpp looks for these programs again at run time
+find_package(LATEX COMPONENTS PDFLATEX)
 # System32 ships an unrelated convert.exe
 if (WIN32)
   # purge a cached System32 convert.exe
@@ -67,14 +68,18 @@ else()
   find_program(SLOPE_CONVERT NAMES convert magick)
 endif()
 if (NOT SLOPE_CONVERT)
-  message(WARNING "Could not find the 'magick'/'convert' tool (imagemagick), LaTeX and --export will fail")
+  message(WARNING "Could not find the 'magick'/'convert' tool (imagemagick), LaTeX and --export will fail unless it is installed later")
 endif()
 # imagemagick needs it to read pdf
 find_program(SLOPE_GHOSTSCRIPT NAMES gswin64c gswin32c gs)
 if (NOT SLOPE_GHOSTSCRIPT)
-  message(WARNING "Could not find ghostscript (gs/gswin64c), imagemagick cannot read pdf and LaTeX will fail")
+  message(WARNING "Could not find ghostscript (gs/gswin64c), imagemagick cannot read pdf and LaTeX will fail unless it is installed later")
 endif()
-set(SLOPE_PDFLATEX ${PDFLATEX_COMPILER})
+if (PDFLATEX_COMPILER)
+  set(SLOPE_PDFLATEX ${PDFLATEX_COMPILER})
+else()
+  message(WARNING "Could not find pdflatex, formulas will fail unless it is installed later")
+endif()
 endif()
 
 ## Video playback is opt-in content, a missing ffmpeg is not a build error but

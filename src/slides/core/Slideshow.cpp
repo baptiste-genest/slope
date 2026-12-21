@@ -1,4 +1,5 @@
 #include "slides/core/Slideshow.h"
+#include "content/config/ExternalTools.h"
 #include "content/config/ReloadErrors.h"
 #include "content/screen_primitives/text/LateX.h"
 #include "content/screen_primitives/text/Code.h"
@@ -628,7 +629,7 @@ void slope::Slideshow::exportPDF() {
     renderStills(slidePng, (int)slides.size());
 
     const std::string out = Options::ProjectPath + Options::ProjectName + ".pdf";
-    std::string cmd = quote(Options::PathToCONVERT);
+    std::string cmd = quote(toolPath(Tool::Magick));
     for (int i = 0; i < (int)slides.size(); i++)
         cmd += " " + quote(slidePng(i).string());
     cmd += " " + quote(out);
@@ -856,7 +857,7 @@ void slope::Slideshow::recordVideo() {
     polyscope::state::userCallback = nullptr;
 
     const std::string out = Options::ProjectPath + Options::ProjectName + ".mp4";
-    const std::string cmd = quote(Options::PathToFFMPEG) + " -y -loglevel error -framerate " + std::to_string(fps) + " -i " + quote((dir / "frame_%06d.png").string()) + " -c:v libx264 -pix_fmt yuv420p -movflags +faststart" + " -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" " + quote(out);
+    const std::string cmd = quote(toolPath(Tool::FFmpeg)) + " -y -loglevel error -framerate " + std::to_string(fps) + " -i " + quote((dir / "frame_%06d.png").string()) + " -c:v libx264 -pix_fmt yuv420p -movflags +faststart" + " -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" " + quote(out);
     spdlog::info("encoding {} frames to {}", frame, out);
     if (runCommand(cmd) != 0)
         spdlog::error("video encoding failed, ffmpeg returned non-zero");
