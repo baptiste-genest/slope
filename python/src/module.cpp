@@ -1,10 +1,13 @@
 #include <csignal>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <optional>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/filesystem.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -13,6 +16,14 @@
 #include <spdlog/spdlog.h>
 
 #include "slope.h"
+#include "content/config/ReloadErrors.h"
+#include "slides/ui/FileEditor.h"
+
+#include <polyscope/curve_network.h>
+#include <polyscope/point_cloud.h>
+#include <polyscope/surface_mesh.h>
+#include <polyscope/volume_grid.h>
+#include <polyscope/volume_mesh.h>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -25,6 +36,15 @@ namespace {
 
 using Points = nb::ndarray<const double, nb::shape<-1, 3>, nb::c_contig, nb::device::cpu>;
 using Indices = nb::ndarray<const int64_t, nb::ndim<2>, nb::c_contig, nb::device::cpu>;
+using V3 = std::array<double, 3>;
+using V2 = std::array<double, 2>;
+using V4 = std::array<double, 4>;
+using Edges = nb::ndarray<const int64_t, nb::shape<-1, 2>, nb::c_contig, nb::device::cpu>;
+
+RGBA toRGBA(const V4& x) { return RGBA(float(x[0]), float(x[1]), float(x[2]), float(x[3])); }
+std::array<float, 4> fromRGBA(const RGBA& c) { return {c.Value.x, c.Value.y, c.Value.z, c.Value.w}; }
+
+vec toVec(const V3& x) { return vec(x[0], x[1], x[2]); }
 
 vecs toVecs(const Points& X) {
     vecs V(X.shape(0));
@@ -63,10 +83,20 @@ nb::ndarray<nb::numpy, int64_t, nb::ndim<2>> toArray(const Faces& F) {
     return {data, {F.size(), k}, owner};
 }
 
+template <class V>
+nb::ndarray<nb::numpy, double, nb::ndim<1>> toArray1(const V& x) {
+    auto* data = new double[x.size()];
+    for (int k = 0; k < int(x.size()); k++)
+        data[k] = x(k);
+    nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+    return {data, {size_t(x.size())}, owner};
+}
+
 // A Python function held by slope. All are dropped while Python still runs.
 struct PyCallable {
     nb::object fn;
-    PrimitiveID owner;
+    PrimitiveID owner = -1;
+    std::string label;
 };
 std::vector<std::weak_ptr<PyCallable>> live_callables;
 std::map<PrimitiveID, std::weak_ptr<PyCallable>> python_updaters;
@@ -85,9 +115,20 @@ std::string ownerName(PrimitiveID pid) {
     return it != object_names.end() ? "\"" + it->second + "\"" : "primitive " + std::to_string(pid);
 }
 
-Updater wrapUpdater(nb::callable f, PrimitiveID owner) {
-    auto c = std::make_shared<PyCallable>(PyCallable{std::move(f), owner});
+std::shared_ptr<PyCallable> keep(nb::callable f, std::string label = "") {
+    auto c = std::make_shared<PyCallable>(PyCallable{std::move(f), -1, std::move(label)});
     live_callables.push_back(c);
+    return c;
+}
+
+// Points the editor at the line of a failed callback. Defined with the hot reload.
+void showCallbackError(const std::exception& e);
+// When a failed callback runs again.
+const char* untilWhen();
+
+Updater wrapUpdater(nb::callable f, PrimitiveID owner) {
+    auto c = keep(std::move(f));
+    c->owner = owner;
     python_updaters[owner] = c;
     return [c](TimeObject t) {
         nb::gil_scoped_acquire gil;
@@ -96,11 +137,178 @@ Updater wrapUpdater(nb::callable f, PrimitiveID owner) {
         try {
             c->fn(t);
         } catch (const std::exception& e) {
-            spdlog::error("[python] the updater of {} failed and stays off until restart\n{}", ownerName(c->owner), e.what());
+            spdlog::error("[python] the updater of {} failed and stays off until {}\n{}", ownerName(c->owner), untilWhen(), e.what());
+            showCallbackError(e);
             c->fn.reset();
         }
     };
 }
+
+template <class R>
+R fromPython(nb::handle h);
+template <>
+vec fromPython<vec>(nb::handle h) { return toVec(nb::cast<V3>(h)); }
+template <>
+vec2 fromPython<vec2>(nb::handle h) {
+    auto x = nb::cast<V2>(h);
+    return vec2(x[0], x[1]);
+}
+
+// A position given by Python. When it raises, the error is logged once and the last value stays.
+template <class R, class... A>
+std::function<R(A...)> wrapFunction(std::shared_ptr<PyCallable> c, R initial) {
+    auto last = std::make_shared<R>(initial);
+    return [c, last](A... a) -> R {
+        nb::gil_scoped_acquire gil;
+        if (!c->fn.is_valid())
+            return *last;
+        try {
+            *last = fromPython<R>(c->fn(a...));
+        } catch (const std::exception& e) {
+            const std::string who = c->label.empty() ? "the function of " + ownerName(c->owner) : c->label;
+            spdlog::error("[python] {} failed and keeps its last value until {}\n{}", who, untilWhen(), e.what());
+            showCallbackError(e);
+            c->fn.reset();
+        }
+        return *last;
+    };
+}
+
+// A number or 1 to 4 numbers, as uniforms and snippet values hold them.
+struct Components {
+    std::array<scalar, 4> v{{0, 0, 0, 0}};
+    int n = 0;
+};
+template <>
+Components fromPython<Components>(nb::handle h) {
+    Components c;
+    if (!PySequence_Check(h.ptr())) {
+        c.v[0] = nb::cast<double>(h);
+        c.n = 1;
+        return c;
+    }
+    auto x = nb::cast<std::vector<double>>(h);
+    if (x.empty() || x.size() > 4)
+        throw nb::value_error("expected a number or 1 to 4 numbers");
+    std::copy(x.begin(), x.end(), c.v.begin());
+    c.n = int(x.size());
+    return c;
+}
+
+nb::object toPython(const scalar* v, int n) {
+    if (n == 1)
+        return nb::float_(v[0]);
+    nb::list l;
+    for (int i = 0; i < n; i++)
+        l.append(v[i]);
+    return nb::tuple(l);
+}
+
+// required positional parameters, which pick the C++ overload a lambda would have picked
+size_t arity(nb::handle f) {
+    try {
+        nb::object inspect = nb::module_::import_("inspect");
+        nb::object empty = inspect.attr("Parameter").attr("empty");
+        size_t n = 0;
+        for (nb::handle p : inspect.attr("signature")(f).attr("parameters").attr("values")()) {
+            const int kind = nb::cast<int>(p.attr("kind"));
+            if (kind == 2) // *args, which takes the time too
+                return 2;
+            if (kind <= 1 && p.attr("default").is(empty))
+                n++;
+        }
+        return n;
+    } catch (const nb::python_error&) {
+        return 1;
+    }
+}
+
+// The registry's own pointer. One made by nanobind holds the Python object, which slope would keep forever.
+template <class T>
+std::shared_ptr<T> owned(const std::shared_ptr<T>& p) {
+    return p ? Primitive::get<T>(p->pid) : p;
+}
+
+// A primitive with its placement, as at() gives it.
+struct Placed {
+    PrimitiveInSlide pis;
+};
+
+// Any polyscope quantity; the Python object of its exact type is rebuilt on demand.
+using AnyQuantity = PolyscopeQuantity<polyscope::Quantity>;
+using VertexVectors = PolyscopeQuantity<polyscope::SurfaceVertexVectorQuantity>;
+std::map<PrimitiveID, std::function<nb::object()>> quantity_objects;
+
+template <class T>
+bool wrapQuantity(nb::handle h, PrimitivePtr& out) {
+    if (out || !nb::isinstance<T>(h))
+        return false;
+    T* q = nb::cast<T*>(h);
+    if constexpr (std::is_same_v<T, polyscope::SurfaceVertexVectorQuantity>) {
+        out = AddPolyscopeQuantity(q);
+    } else {
+        auto p = AddPolyscopeQuantity(static_cast<polyscope::Quantity*>(q));
+        quantity_objects[p->pid] = [q] { return nb::cast(q, nb::rv_policy::reference); };
+        out = p;
+    }
+    return true;
+}
+
+template <class... T>
+PrimitivePtr wrapAnyQuantity(nb::handle h) {
+    PrimitivePtr out;
+    (wrapQuantity<T>(h, out), ...);
+    return out;
+}
+
+// A Python function of no argument or of the TimeObject, chosen by its parameters.
+template <class R>
+std::function<R(const TimeObject&)> wrapTimed(nb::callable f, const std::string& label, PrimitiveID owner, R initial) {
+    const bool timed = arity(f) >= 1;
+    auto c = keep(std::move(f), label);
+    c->owner = owner;
+    if (timed)
+        return wrapFunction<R, const TimeObject&>(c, initial);
+    auto g = wrapFunction<R>(c, initial);
+    return [g](const TimeObject&) { return g(); };
+}
+
+// The number of values f gives at each frame picks the uniform type, so f is never called before the deck runs.
+void bindUniform(Shader& s, const std::string& name, nb::callable f) {
+    auto g = wrapTimed<Components>(std::move(f), "the uniform \"" + name + "\"", s.pid, Components{});
+    s.bindDynamic(name, std::function<int(const TimeObject&, scalar*)>([g](const TimeObject& t, scalar* v) {
+        const Components c = g(t);
+        std::copy(c.v.begin(), c.v.end(), v);
+        return c.n;
+    }));
+}
+
+using Texels = nb::ndarray<const float, nb::c_contig, nb::device::cpu>;
+
+// w, h and comps default to the shape (h, w) or (h, w, comps) of the array
+void setTexels(Shader& s, const std::string& name, const Texels& data, int w, int h, int comps,
+               Shader::Filter f, Shader::Wrap wrap) {
+    if (w < 0) {
+        w = int(data.ndim() >= 2 ? data.shape(1) : data.shape(0));
+        h = int(data.ndim() >= 2 ? data.shape(0) : 1);
+    }
+    if (comps < 0)
+        comps = data.ndim() >= 3 ? int(data.shape(2)) : 1;
+    if (size_t(w) * h * comps != data.size())
+        throw nb::value_error(("the texture needs " + std::to_string(w * h * comps) + " floats, got " + std::to_string(data.size())).c_str());
+    s.setTexture(name, data.data(), w, h, comps, f, wrap);
+}
+
+Vec toEigen(const nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>& a) {
+    return Eigen::Map<const Vec>(a.data(), Eigen::Index(a.shape(0)));
+}
+
+// A callable section of the snippets, called from Python.
+struct PySnippetFn {
+    Snippet::CallPtr call;
+    int nout = 1;
+    Components fallback;
+};
 
 const std::type_info& defaultUpdaterType() {
     static const std::type_info& t = Mesh().updater.target_type();
@@ -113,12 +321,192 @@ std::vector<char*> argv_pointers;
 
 } // namespace
 
+namespace {
+
+// hot reload of the script
+// The script runs again in the same window when it or a module of its folder is saved.
+// Its DeckLoader() then stands for the live one, and init() and run() do nothing.
+struct HotReload {
+    DeckLoader* deck = nullptr;
+    path script;
+    bool running = false;
+    // primitives made by each run of the script, oldest first
+    std::vector<std::pair<size_t, size_t>> generations;
+    size_t first_pid = 0;
+    // true once run() watches the script
+    bool watching = false;
+} hot;
+
+const char* untilWhen() {
+    return hot.watching ? "the script is saved again" : "restart";
+}
+
+DeckLoader& live(DeckLoader& d) {
+    return hot.running && hot.deck ? *hot.deck : d;
+}
+
+// Modules imported from the script's folder, outside any installed package.
+std::vector<std::pair<std::string, path>> localModules() {
+    std::vector<std::pair<std::string, path>> found;
+    const path root = hot.script.parent_path();
+    nb::dict modules = nb::borrow<nb::dict>(nb::module_::import_("sys").attr("modules"));
+    for (auto [name, mod] : modules) {
+        if (!nb::hasattr(mod, "__file__") || mod.attr("__file__").is_none())
+            continue;
+        const path file = std::filesystem::weakly_canonical(nb::cast<std::string>(mod.attr("__file__")));
+        const std::string f = file.string();
+        if (f.rfind(root.string(), 0) != 0 || f.find("site-packages") != std::string::npos || file.extension() != ".py")
+            continue;
+        found.push_back({nb::cast<std::string>(name), file});
+    }
+    return found;
+}
+
+void unregisterRange(size_t from, size_t to, const std::set<PrimitivePtr>& keep = {}) {
+    for (size_t i = from; i < to && i < Primitive::primitives.size(); i++) {
+        auto& p = Primitive::primitives[i];
+        if (keep.count(p))
+            continue;
+        if (auto poly = std::dynamic_pointer_cast<PolyscopePrimitive>(p))
+            poly->unregisterFromPolyscope();
+    }
+}
+
+void releaseCallablesFrom(size_t from, size_t to) {
+    for (size_t i = from; i < to && i < live_callables.size(); i++)
+        if (auto c = live_callables[i].lock())
+            c->fn.reset();
+    live_callables.erase(live_callables.begin() + std::min(from, live_callables.size()),
+                         live_callables.begin() + std::min(to, live_callables.size()));
+}
+
+// Where the error is in the script or one of its modules: the deepest such frame, or where the parse failed.
+std::pair<path, int> errorLocation(const nb::python_error& e, const std::vector<path>& files) {
+    std::pair<path, int> at{hot.script, 0};
+    auto mine = [&](nb::handle f) -> std::optional<path> {
+        if (f.is_none())
+            return std::nullopt;
+        const path p = std::filesystem::weakly_canonical(nb::cast<std::string>(nb::str(f)));
+        return std::find(files.begin(), files.end(), p) != files.end() ? std::optional(p) : std::nullopt;
+    };
+    try {
+        for (nb::handle frame : nb::module_::import_("traceback").attr("extract_tb")(e.traceback()))
+            if (auto f = mine(frame.attr("filename")))
+                at = {*f, nb::cast<int>(frame.attr("lineno"))};
+        nb::handle v = e.value();
+        if (PyObject_IsInstance(v.ptr(), PyExc_SyntaxError) == 1 && !v.attr("lineno").is_none())
+            if (auto f = mine(v.attr("filename")))
+                at = {*f, nb::cast<int>(v.attr("lineno"))};
+    } catch (const std::exception&) {
+    }
+    return at;
+}
+
+// files that the last failed reload reported, cleared by the next one that works
+std::set<path> reported_files;
+
+void showCallbackError(const std::exception& e) {
+    auto* pe = dynamic_cast<const nb::python_error*>(&e);
+    if (!pe || !hot.watching)
+        return;
+    std::vector<path> files{hot.script};
+    for (auto& [name, file] : localModules())
+        files.push_back(file);
+    auto [file, line] = errorLocation(*pe, files);
+    if (line <= 0)
+        return;
+    spdlog::error("[python] error at {}:{}", file.filename().string(), line);
+    ReloadErrors::report(file, "python", e.what());
+    reported_files.insert(file);
+    FileEditor::showLine(file, line);
+}
+
+bool reloadScript();
+
+void watchScript() {
+    std::vector<path> files{hot.script};
+    for (auto& [name, file] : localModules())
+        files.push_back(file);
+    // so the in-app editor offers them next to the deck
+    for (const auto& f : files)
+        FileEditor::registerExtra(f);
+    hot.deck->watchFiles("python", files, [] { return reloadScript(); });
+}
+
+bool reloadScript() {
+    nb::gil_scoped_acquire gil;
+    DeckLoader& deck = *hot.deck;
+    const size_t callables_before = live_callables.size();
+    const size_t pid_before = Primitive::primitives.size();
+    auto previous = deck.takeRegistry();
+    for (const auto& f : reported_files)
+        ReloadErrors::clear(f, "python");
+    reported_files.clear();
+    std::vector<path> files{hot.script};
+    // edited modules are read again too
+    nb::object modules = nb::module_::import_("sys").attr("modules");
+    for (auto& [name, file] : localModules()) {
+        files.push_back(file);
+        if (name != "__main__")
+            modules.attr("pop")(name, nb::none());
+    }
+    hot.running = true;
+    try {
+        try {
+            nb::module_::import_("runpy").attr("run_path")(hot.script.string(), "run_name"_a = "__main__");
+        } catch (const nb::python_error& e) {
+            auto [file, line] = errorLocation(e, files);
+            spdlog::error("[python] error at {}:{}", file.filename().string(), line);
+            ReloadErrors::report(file, "python", e.what());
+            reported_files.insert(file);
+            if (line > 0)
+                FileEditor::showLine(file, line);
+            throw;
+        }
+    } catch (const std::exception& e) {
+        hot.running = false;
+        spdlog::error("[python] {} failed, the slides keep the previous version\n{}", hot.script.filename().string(), e.what());
+        if (reported_files.empty()) {
+            ReloadErrors::report(hot.script, "python", e.what());
+            reported_files.insert(hot.script);
+        }
+        releaseCallablesFrom(callables_before, live_callables.size());
+        unregisterRange(pid_before, Primitive::primitives.size());
+        deck.restoreRegistry(std::move(previous));
+        watchScript();
+        return false;
+    }
+    hot.running = false;
+    releaseCallablesFrom(0, callables_before);
+    // the rebuild takes off what the deck used, what it never used goes one reload later, out of every slide by then
+    hot.generations.push_back({pid_before, Primitive::primitives.size()});
+    while (hot.generations.size() > 2) {
+        auto [from, to] = hot.generations.front();
+        unregisterRange(from, to, deck.usedPrimitives());
+        hot.generations.erase(hot.generations.begin());
+    }
+    watchScript();
+    spdlog::info("[python] {} reloaded", hot.script.filename().string());
+    return true;
+}
+
+} // namespace
+
 NB_MODULE(_slope, m) {
     m.doc() = "3D slides on top of your scientific code";
 
     auto psb = m.def_submodule("polyscope_bindings", "polyscope bindings sharing slope's polyscope");
     slope_bind_polyscope(psb);
     nb::module_::import_("sys").attr("modules")["polyscope_bindings"] = psb;
+
+    // polyscope-py binds it for point clouds only
+    nb::handle surface_mesh = nb::type<polyscope::SurfaceMesh>();
+    nb::setattr(surface_mesh, "set_transparency_quantity",
+                nb::cpp_function([](polyscope::SurfaceMesh& m, const std::string& name) { m.setTransparencyQuantity(name); },
+                                 nb::scope(surface_mesh), nb::name("set_transparency_quantity"), nb::is_method(), "quantity_name"_a));
+    nb::setattr(surface_mesh, "clear_transparency_quantity",
+                nb::cpp_function([](polyscope::SurfaceMesh& m) { m.clearTransparencyQuantity(); },
+                                 nb::scope(surface_mesh), nb::name("clear_transparency_quantity"), nb::is_method()));
 
     nb::module_::import_("atexit").attr("register")(nb::cpp_function([] { releaseCallables(); }));
 
@@ -163,7 +551,481 @@ NB_MODULE(_slope, m) {
                 p.updater = wrapUpdater(std::move(f), p.pid);
             });
 
-    nb::class_<PolyscopePrimitive, Primitive>(m, "PolyscopePrimitive");
+    nb::class_<Color>(m, "Color")
+        .def(nb::init<>())
+        .def(nb::init<float, float, float, float>(), "r"_a, "g"_a, "b"_a, "a"_a = 1)
+        .def(nb::init<std::string>(), "label"_a)
+        .def("__init__", [](Color* c, const std::string& label, const V4& def) {
+            const RGBA d = toRGBA(def);
+            new (c) Color(label, ColorType(d.Value.x, d.Value.y, d.Value.z, d.Value.w));
+        }, "label"_a, "default"_a)
+        .def("isPersistent", &Color::isPersistent)
+        .def("getValue", [](const Color& c) {
+            auto v = c.getValue();
+            return std::array<float, 4>{v.x, v.y, v.z, v.w};
+        });
+
+    nb::class_<Placed>(m, "PrimitiveInSlide");
+
+    nb::class_<Options>(m, "Options")
+        .def_prop_rw_static("ProjectPath", [](nb::handle) { return Options::ProjectPath; },
+                            [](nb::handle, const std::string& p) { Options::ProjectPath = p; });
+
+    // ---------- Params
+    auto params = nb::class_<Params>(m, "Params");
+    nb::enum_<Params::Visible>(params, "Visible")
+        .value("None", Params::Visible::None)
+        .value("Panel", Params::Visible::Panel)
+        .value("Handle", Params::Visible::Handle)
+        .value("Both", Params::Visible::Both);
+
+    nb::class_<Params::ScalarParam>(m, "ScalarParam")
+        .def_prop_ro("value", [](const Params::ScalarParam& h) { return scalar(h); })
+        .def("__float__", [](const Params::ScalarParam& h) { return scalar(h); })
+        .def("set", &Params::ScalarParam::set, "v"_a)
+        .def("show", &Params::ScalarParam::show, "v"_a);
+    nb::class_<Params::IntParam>(m, "IntParam")
+        .def_prop_ro("value", [](const Params::IntParam& h) { return int(h); })
+        .def("__int__", [](const Params::IntParam& h) { return int(h); })
+        .def("__index__", [](const Params::IntParam& h) { return int(h); })
+        .def("__float__", [](const Params::IntParam& h) { return scalar(int(h)); })
+        .def("set", &Params::IntParam::set, "v"_a)
+        .def("show", &Params::IntParam::show, "v"_a);
+    nb::class_<Params::BoolParam>(m, "BoolParam")
+        .def_prop_ro("value", [](const Params::BoolParam& h) { return bool(h); })
+        .def("__bool__", [](const Params::BoolParam& h) { return bool(h); })
+        .def("set", &Params::BoolParam::set, "v"_a)
+        .def("show", &Params::BoolParam::show, "v"_a);
+    nb::class_<Params::EnumParam>(m, "EnumParam")
+        .def_prop_ro("value", [](const Params::EnumParam& h) { return int(h); })
+        .def("__int__", [](const Params::EnumParam& h) { return int(h); })
+        .def("__index__", [](const Params::EnumParam& h) { return int(h); })
+        // "is" is a Python keyword
+        .def("is_", &Params::EnumParam::is, "option"_a)
+        .def("choice", &Params::EnumParam::choice)
+        .def("set", &Params::EnumParam::set, "v"_a)
+        .def("show", &Params::EnumParam::show, "v"_a);
+    nb::class_<Params::ColorParam>(m, "ColorParam")
+        .def_prop_ro("value", [](const Params::ColorParam& h) { return fromRGBA(*h); })
+        .def("set", [](const Params::ColorParam& h, const V4& c) { h.set(toRGBA(c)); }, "v"_a)
+        .def("show", &Params::ColorParam::show, "v"_a);
+    nb::class_<Params::Vec2Param>(m, "Vec2Param")
+        .def_prop_ro("value", [](const Params::Vec2Param& h) { return toArray1(*h); }, nb::rv_policy::move)
+        .def("set", [](const Params::Vec2Param& h, const V2& v) { h.set(vec2(v[0], v[1])); }, "v"_a)
+        .def("show", &Params::Vec2Param::show, "v"_a);
+    // VecParam and DirParam are the same C++ type
+    nb::class_<Params::VecParam>(m, "VecParam")
+        .def_prop_ro("value", [](const Params::VecParam& h) { return toArray1(*h); }, nb::rv_policy::move)
+        .def("set", [](const Params::VecParam& h, const V3& v) { h.set(toVec(v)); }, "v"_a)
+        .def("show", &Params::VecParam::show, "v"_a);
+    nb::class_<Params::DirParam>(m, "DirParam")
+        .def_prop_ro("value", [](const Params::DirParam& h) { return toArray1(*h); }, nb::rv_policy::move)
+        .def("set", [](const Params::DirParam& h, const V3& v) { h.set(toVec(v)); }, "v"_a)
+        .def("show", &Params::DirParam::show, "v"_a);
+
+    params
+        .def_static("Add", &Params::Add, "name"_a, "default"_a, "min"_a = 0, "max"_a = 0)
+        .def_static("AddAtLeast", &Params::AddAtLeast, "name"_a, "default"_a, "min"_a = 0)
+        .def_static("AddInt", &Params::AddInt, "name"_a, "default"_a, "min"_a = 0, "max"_a = 0)
+        .def_static("AddBool", &Params::AddBool, "name"_a, "default"_a)
+        .def_static("AddColor", [](const std::string& name, const V4& c) { return Params::AddColor(name, toRGBA(c)); },
+                    "name"_a, "default"_a)
+        .def_static("AddEnum", &Params::AddEnum, "name"_a, "options"_a, "default"_a)
+        .def_static("AddVec2", [](const std::string& name, const V2& v, scalar min, scalar max) {
+            return Params::AddVec2(name, vec2(v[0], v[1]), min, max);
+        }, "name"_a, "default"_a, "min"_a = 0, "max"_a = 0)
+        .def_static("AddVec", [](const std::string& name, const V3& v, scalar min, scalar max) {
+            return Params::AddVec(name, toVec(v), min, max);
+        }, "name"_a, "default"_a, "min"_a = 0, "max"_a = 0)
+        .def_static("AddDir", [](const std::string& name, const V3& v) { return Params::AddDir(name, toVec(v)); },
+                    "name"_a, "default"_a)
+        .def_static("get", &Params::get, "name"_a, "default"_a, "min"_a = 0, "max"_a = 0)
+        .def_static("choice", &Params::choice, "name"_a)
+        .def_static("components", &Params::components, "name"_a)
+        // None when the name is not registered
+        .def_static("read", [](const std::string& name) -> nb::object {
+            scalar v[4];
+            const int n = Params::read(name, v);
+            return n ? toPython(v, n) : nb::none();
+        }, "name"_a)
+        .def_static("write", [](const std::string& name, nb::handle value) {
+            const Components c = fromPython<Components>(value);
+            return Params::write(name, c.v.data(), c.n) > 0;
+        }, "name"_a, "value"_a)
+        .def_static("setVisible", &Params::setVisible, "name"_a, "v"_a);
+
+    // ---------- Snippet
+    nb::class_<PySnippetFn>(m, "SnippetFn")
+        .def("valid", [](const PySnippetFn& f) { return bool(f.call); })
+        .def("__call__", [](const PySnippetFn& f, nb::args args) {
+            std::vector<scalar> in;
+            std::vector<int> sizes;
+            for (nb::handle a : args) {
+                const Components c = fromPython<Components>(a);
+                if (c.n > 3)
+                    throw nb::value_error("a snippet argument has 1, 2 or 3 numbers");
+                in.insert(in.end(), c.v.begin(), c.v.begin() + c.n);
+                sizes.push_back(c.n);
+            }
+            if (in.empty())
+                in.push_back(0);
+            sizes.push_back(0);
+            scalar out[4];
+            bool ok;
+            {
+                nb::gil_scoped_release release;
+                ok = Snippet::invoke(f.call, in.data(), sizes.data(), int(args.size()), out, f.nout);
+            }
+            return ok ? toPython(out, f.nout) : toPython(f.fallback.v.data(), f.nout);
+        });
+
+    nb::class_<Snippet>(m, "Snippet")
+        // None when the name is unknown or its section failed
+        .def_static("get", [](const std::string& name) -> nb::object {
+            auto v = Snippet::get(name);
+            return v.valid() ? toPython(v.v.data(), v.n) : nb::none();
+        }, "name"_a)
+        .def_static("get", [](const std::string& name, int want) -> nb::object {
+            auto v = Snippet::get(name, want);
+            return v.valid() ? toPython(v.v.data(), v.n) : nb::none();
+        }, "name"_a, "want"_a)
+        .def_static("provides", &Snippet::provides, "name"_a)
+        .def_static("names", &Snippet::names)
+        .def_static("changed", &Snippet::changed, "name"_a)
+        // f() or f(t) gives a number or 1 to 4 numbers
+        .def_static("derive", [](const std::string& name, nb::callable f) {
+            auto g = wrapTimed<Components>(std::move(f), "the derivation \"" + name + "\"", -1, Components{});
+            Snippet::derive(name, Snippet::Derivation([g](const TimeObject& t) {
+                const Components c = g(t);
+                Snippet::Value v;
+                v.v = c.v;
+                v.n = c.n;
+                return v;
+            }));
+        }, "name"_a, "f"_a)
+        // recomputed only when one of `deps` changed
+        .def_static("derive", [](const std::string& name, std::vector<std::string> deps, nb::callable f) {
+            auto g = wrapTimed<Components>(std::move(f), "the derivation \"" + name + "\"", -1, Components{});
+            Snippet::derive(name, std::move(deps), Snippet::Derivation([g](const TimeObject& t) {
+                const Components c = g(t);
+                Snippet::Value v;
+                v.v = c.v;
+                v.n = c.n;
+                return v;
+            }));
+        }, "name"_a, "deps"_a, "f"_a)
+        // Snippet.fn("gp_mean")(x); `returns` is the number of results, the C++ return type
+        .def_static("fn", [](const std::string& name, int returns, nb::handle fallback) {
+            if (returns < 1 || returns > 3)
+                throw nb::value_error("a snippet function returns 1, 2 or 3 numbers");
+            PySnippetFn f{Snippet::resolve(name), returns, {}};
+            if (!fallback.is_none())
+                f.fallback = fromPython<Components>(fallback);
+            return f;
+        }, "name"_a, "returns"_a = 1, "fallback"_a = nb::none());
+
+    auto snippet_texture = nb::class_<SnippetTexture>(m, "SnippetTexture");
+    auto spec = nb::class_<SnippetTexture::Spec>(snippet_texture, "Spec");
+    nb::enum_<SnippetTexture::Spec::When>(spec, "When")
+        .value("Auto", SnippetTexture::Spec::When::Auto)
+        .value("Once", SnippetTexture::Spec::When::Once)
+        .value("Always", SnippetTexture::Spec::When::Always);
+    spec.def(nb::init<>())
+        .def_rw("fn", &SnippetTexture::Spec::fn)
+        .def_rw("res_u", &SnippetTexture::Spec::res_u)
+        .def_rw("res_v", &SnippetTexture::Spec::res_v)
+        .def_prop_rw("u", [](const SnippetTexture::Spec& s) { return V2{s.u(0), s.u(1)}; },
+                     [](SnippetTexture::Spec& s, const V2& x) { s.u = vec2(x[0], x[1]); })
+        .def_prop_rw("v", [](const SnippetTexture::Spec& s) { return V2{s.v(0), s.v(1)}; },
+                     [](SnippetTexture::Spec& s, const V2& x) { s.v = vec2(x[0], x[1]); })
+        .def_rw("components", &SnippetTexture::Spec::components)
+        .def_rw("when", &SnippetTexture::Spec::when);
+
+    nb::class_<PrimitiveGroup>(m, "PrimitiveGroup")
+        .def(nb::init<>())
+        .def("__lshift__", [](PrimitiveGroup& g, PrimitivePtr p) -> PrimitiveGroup& { return g << owned(p); }, nb::rv_policy::reference)
+        .def("__lshift__", [](PrimitiveGroup& g, const Placed& p) -> PrimitiveGroup& { return g << p.pis; }, nb::rv_policy::reference);
+
+    nb::class_<PolyscopePrimitive, Primitive>(m, "PolyscopePrimitive")
+        .def("at", [](PolyscopePrimitive& p, const std::string& label, scalar alpha) { return Placed{p.at(label, alpha)}; },
+             "label"_a, "alpha"_a = 1)
+        .def("at", [](PolyscopePrimitive& p, scalar alpha) { return Placed{p.at(alpha)}; }, "alpha"_a = 1)
+        .def("at", [](PolyscopePrimitive& p, const V3& x, scalar alpha) { return Placed{p.at(toVec(x), alpha)}; },
+             "x"_a, "alpha"_a = 1)
+        .def("at", [](PolyscopePrimitive& p, scalar x, scalar y, scalar z, scalar alpha) { return Placed{p.at(x, y, z, alpha)}; },
+             "x"_a, "y"_a, "z"_a, "alpha"_a = 1)
+        .def("setColor", &PolyscopePrimitive::setColor, "c"_a)
+        .def("getColor", &PolyscopePrimitive::getColor)
+        .def("resetColor", &PolyscopePrimitive::resetColor)
+        .def_static("resetColorId", &PolyscopePrimitive::resetColorId)
+        .def("getPolyscopeName", &PolyscopePrimitive::getPolyscopeName);
+
+    nb::class_<AnyQuantity, Primitive>(m, "PolyscopeQuantity")
+        .def_prop_ro("q", [](AnyQuantity& p) { return quantity_objects.at(p.pid)(); });
+    nb::class_<VertexVectors, Primitive>(m, "PolyscopeVectorQuantity")
+        .def_prop_ro("q", [](VertexVectors& p) { return p.q; }, nb::rv_policy::reference);
+    nb::class_<Point::VectorQuantity, Primitive>(m, "PointVector")
+        .def_prop_ro("q", [](Point::VectorQuantity& p) { return p.q; }, nb::rv_policy::reference);
+
+    namespace ps = polyscope;
+    m.def("AddPolyscopeQuantity", [](nb::handle q) {
+        auto p = wrapAnyQuantity<
+            ps::SurfaceVertexVectorQuantity,
+            ps::SurfaceVertexScalarQuantity, ps::SurfaceFaceScalarQuantity, ps::SurfaceEdgeScalarQuantity,
+            ps::SurfaceHalfedgeScalarQuantity, ps::SurfaceCornerScalarQuantity, ps::SurfaceTextureScalarQuantity,
+            ps::SurfaceVertexColorQuantity, ps::SurfaceFaceColorQuantity, ps::SurfaceTextureColorQuantity,
+            ps::SurfaceCornerParameterizationQuantity, ps::SurfaceVertexParameterizationQuantity,
+            ps::SurfaceFaceVectorQuantity, ps::SurfaceVertexTangentVectorQuantity, ps::SurfaceFaceTangentVectorQuantity,
+            ps::SurfaceOneFormTangentVectorQuantity,
+            ps::PointCloudScalarQuantity, ps::PointCloudColorQuantity, ps::PointCloudVectorQuantity,
+            ps::PointCloudParameterizationQuantity,
+            ps::CurveNetworkNodeScalarQuantity, ps::CurveNetworkEdgeScalarQuantity, ps::CurveNetworkNodeColorQuantity,
+            ps::CurveNetworkEdgeColorQuantity, ps::CurveNetworkNodeVectorQuantity, ps::CurveNetworkEdgeVectorQuantity,
+            ps::VolumeGridNodeScalarQuantity, ps::VolumeGridCellScalarQuantity,
+            ps::VolumeMeshVertexScalarQuantity, ps::VolumeMeshCellScalarQuantity, ps::VolumeMeshVertexColorQuantity,
+            ps::VolumeMeshCellColorQuantity, ps::VolumeMeshVertexVectorQuantity, ps::VolumeMeshCellVectorQuantity>(q);
+        if (!p)
+            throw nb::type_error("AddPolyscopeQuantity takes a quantity of polyscope_bindings");
+        return p;
+    }, "q"_a);
+
+    m.def("WorldToScreen", [](const V3& x) { return toArray1(WorldToScreen(toVec(x))); }, "x"_a);
+    m.def("ScreenToWorld", [](const V2& x) { return toArray1(ScreenToWorld(vec2(x[0], x[1]))); }, "x"_a);
+
+    nb::class_<Point, PolyscopePrimitive>(m, "Point")
+        // a function gets the TimeObject, t.inner_time being the time of the C++ scalar form
+        .def_static("Add", [](nb::callable phi, scalar rad) {
+            auto c = keep(std::move(phi));
+            auto p = Point::Add(DynamicParam(wrapFunction<vec, const TimeObject&>(c, vec::Zero())), rad);
+            c->owner = p->pid;
+            return p;
+        }, "phi"_a, "rad"_a = 0.05)
+        .def_static("Add", [](const V3& x, scalar rad) { return Point::Add(toVec(x), rad); }, "x"_a, "rad"_a = 0.05)
+        .def("addVector", [](Point& p, nb::callable phi, scalar rad) {
+            auto c = keep(std::move(phi));
+            c->owner = p.pid;
+            return p.addVector(DynamicParam(wrapFunction<vec, const TimeObject&>(c, vec::Zero())), rad);
+        }, "phi"_a, "rad"_a = 0.02)
+        .def("addVector", [](Point& p, const V3& v, scalar rad) { return p.addVector(toVec(v), rad); }, "v"_a, "rad"_a = 0.02)
+        .def("getCurrentPos", [](const Point& p) { return toArray1(p.getCurrentPos()); })
+        .def("setPos", [](Point& p, const V3& x) { p.setPos(toVec(x)); }, "x"_a)
+        .def_prop_ro("pc", [](Point& p) { return p.pc; }, nb::rv_policy::reference_internal);
+
+    nb::class_<Curve3D, PolyscopePrimitive>(m, "Curve3D")
+        // param(s) is sampled once, param(s, t) every frame
+        .def_static("Add", [](nb::callable param, int N, bool loop, scalar r) {
+            const bool moving = arity(param) >= 2;
+            auto c = keep(std::move(param));
+            auto curve = moving
+                             ? Curve3D::Add(dynamic_curve_param(wrapFunction<vec, scalar, const TimeObject&>(c, vec::Zero())), N, loop, r)
+                             : Curve3D::Add(curve_param(wrapFunction<vec, scalar>(c, vec::Zero())), N, loop, r);
+            c->owner = curve->pid;
+            return curve;
+        }, "param"_a, "N"_a = 100, "loop"_a = false, "r"_a = -0.01)
+        .def_static("Add", [](const Points& X, bool loop, scalar r) { return Curve3D::Add(toVecs(X), loop, r); },
+                    "nodes"_a, "loop"_a = false, "r"_a = -0.01)
+        .def("getNodes", [](const Curve3D& c) { return toArray(c.getNodes()); })
+        .def("updateNodes", [](Curve3D& c, const Points& X) { c.updateNodes(toVecs(X)); }, "X"_a)
+        .def("vertexCount", &Curve3D::vertexCount)
+        .def_rw("radius", &Curve3D::radius)
+        .def_prop_ro("pc", [](Curve3D& c) { return c.pc; }, nb::rv_policy::reference_internal);
+
+    nb::class_<PointCloud, PolyscopePrimitive>(m, "PointCloud")
+        .def_static("Add", [](const Points& P, scalar radius) { return PointCloud::Add(toVecs(P), radius); },
+                    "P"_a, "radius"_a = -1.)
+        .def_static("Add", [](const std::string& file, scalar radius) { return PointCloud::Add(file, radius); },
+                    "file"_a, "radius"_a = -1.)
+        .def("getPoints", [](const PointCloud& c) { return toArray(c.getPoints()); })
+        .def("updateCloud", [](PointCloud& c, const Points& X) { c.updateCloud(toVecs(X)); }, "X"_a)
+        .def("setRadius", [](PointCloud& c, scalar r) { c.setRadius(r); }, "r"_a)
+        .def("normalize", &PointCloud::normalize)
+        .def("vertexCount", &PointCloud::vertexCount)
+        .def_prop_ro("pc", [](PointCloud& c) { return c.pc; }, nb::rv_policy::reference_internal);
+
+    nb::class_<CurveNetwork, Curve3D>(m, "CurveNetwork")
+        .def_static("Add", [](const Points& X, const Edges& E, scalar r) {
+            Curve3D::edges e(E.shape(0));
+            for (size_t i = 0; i < e.size(); i++)
+                e[i] = {int(E(i, 0)), int(E(i, 1))};
+            return CurveNetwork::Add(toVecs(X), e, r);
+        }, "nodes"_a, "E"_a, "r"_a = -0.01)
+        .def_static("AddSegments", [](const Points& X, scalar r) { return CurveNetwork::AddSegments(toVecs(X), r); },
+                    "nodes"_a, "r"_a = -0.01)
+        .def("updateEdges", [](CurveNetwork& c, const Edges& E) {
+            Curve3D::edges e(E.shape(0));
+            for (size_t i = 0; i < e.size(); i++)
+                e[i] = {int(E(i, 0)), int(E(i, 1))};
+            c.updateEdges(e);
+        }, "E"_a)
+        .def("updateSegments", [](CurveNetwork& c, const Points& X) { c.updateSegments(toVecs(X)); }, "V"_a);
+
+    using Floats64 = nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+    nb::class_<MeshScalarField, Primitive>(m, "MeshScalarField")
+        .def_static("Add", [](const Mesh::MeshPtr& mesh, const std::string& name, const Floats64& values, const std::string& colormap) {
+            return MeshScalarField::Add(owned(mesh), name, toEigen(values), colormap);
+        }, "mesh"_a, "name"_a, "values"_a, "colormap"_a = "viridis")
+        .def_rw("color_split", &MeshScalarField::color_split)
+        .def("setBaseline", &MeshScalarField::setBaseline, "v"_a)
+        .def("getValues", [](const MeshScalarField& f) { return toArray1(Eigen::Map<const Vec>(f.getValues().data(), Eigen::Index(f.getValues().size()))); })
+        .def_prop_ro("q", [](const MeshScalarField& f) { return f.getQuantity(); }, nb::rv_policy::reference);
+
+    nb::class_<VectorField, PolyscopePrimitive>(m, "VectorField")
+        .def_static("Add", [](const Points& X, const Points& V, scalar l) { return VectorField::Add(toVecs(X), toVecs(V), l); },
+                    "X"_a, "V"_a, "l"_a)
+        .def_static("AddOnGrid", [](const Points& V) { return VectorField::AddOnGrid(toVecs(V)); }, "V"_a)
+        // V(x) is called once per grid point, here
+        .def_static("EvalOnGrid", [](nb::callable V, int n, scalar l) {
+            return VectorField::EvalOnGrid([&V](vec x) { return fromPython<vec>(V(toArray1(x))); }, n, l);
+        }, "V"_a, "n"_a = 10, "l"_a = 1);
+
+    nb::class_<VolumeGrid, PolyscopePrimitive>(m, "VolumeGrid")
+        .def_static("Add", nb::overload_cast<int, scalar>(&VolumeGrid::Add), "N"_a, "l"_a)
+        .def_static("Add", [](int Nx, int Ny, int Nz, const V3& l, const V3& h) { return VolumeGrid::Add(Nx, Ny, Nz, toVec(l), toVec(h)); },
+                    "Nx"_a, "Ny"_a, "Nz"_a, "low"_a, "high"_a)
+        .def("getNbVariables", &VolumeGrid::getNbVariables)
+        .def("ix", &VolumeGrid::ix, "i"_a, "j"_a, "k"_a)
+        // f(x) is called once per grid point
+        .def("eval", [](const VolumeGrid& g, nb::callable f) {
+            return toArray1(g.eval([&f](vec x) { return nb::cast<double>(f(toArray1(x))); }));
+        }, "f"_a)
+        .def("interpolate", [](const VolumeGrid& g, const V3& x, const Floats64& values) {
+            return g.interpolate(toVec(x), toEigen(values));
+        }, "x"_a, "values"_a)
+        .def_prop_ro("pc", [](VolumeGrid& g) { return g.pc; }, nb::rv_policy::reference_internal);
+
+    nb::class_<PointCloudTransparencyQuantity, Primitive>(m, "PointCloudTransparencyQuantity")
+        .def_static("Add", [](polyscope::PointCloudScalarQuantity* q) { return PointCloudTransparencyQuantity::Add(q); }, "q"_a)
+        .def_prop_ro("q", [](const PointCloudTransparencyQuantity& p) { return p.q; }, nb::rv_policy::reference);
+
+    auto toPlaced = [](const ScreenPrimitiveInSlide& p) { return Placed{{p.first, p.second}}; };
+    nb::class_<ScreenPrimitive, Primitive>(m, "ScreenPrimitive")
+        .def("at", [toPlaced](ScreenPrimitive& p, const std::string& label, scalar alpha) { return toPlaced(p.at(label, alpha)); },
+             "label"_a, "alpha"_a = 1)
+        .def("at", [toPlaced](ScreenPrimitive& p, scalar x, scalar y, scalar alpha) { return toPlaced(p.at(x, y, alpha)); },
+             "x"_a, "y"_a, "alpha"_a = 1)
+        .def("at", [toPlaced](ScreenPrimitive& p, const V2& x, scalar alpha) { return toPlaced(p.at(vec2(x[0], x[1]), alpha)); },
+             "p"_a, "alpha"_a = 1);
+
+    using Floats = nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+    using Points2 = nb::ndarray<const double, nb::shape<-1, 2>, nb::c_contig, nb::device::cpu>;
+    auto shader = nb::class_<Shader, ScreenPrimitive>(m, "Shader");
+    nb::enum_<Shader::Filter>(shader, "Filter")
+        .value("Nearest", Shader::Filter::Nearest)
+        .value("Linear", Shader::Filter::Linear);
+    nb::enum_<Shader::Wrap>(shader, "Wrap")
+        .value("Clamp", Shader::Wrap::Clamp)
+        .value("Repeat", Shader::Wrap::Repeat);
+    shader
+        .def_static("Add", &Shader::Add, "fragment_source"_a, "w"_a = 0, "h"_a = 0)
+        .def_static("FromFile", &Shader::FromFile, "file"_a, "w"_a = 0, "h"_a = 0)
+        .def("setResolution", &Shader::setResolution, "w"_a, "h"_a)
+        // a numpy array is a uniform array, a tuple or a list a vector
+        .def("set", [](Shader& s, const std::string& name, const Floats& a) {
+            s.set(name, std::vector<float>(a.data(), a.data() + a.size()));
+        }, "name"_a, "v"_a)
+        .def("set", [](Shader& s, const std::string& name, const Points2& a) {
+            std::vector<vec2> v(a.shape(0));
+            for (size_t i = 0; i < v.size(); i++)
+                v[i] = vec2(a(i, 0), a(i, 1));
+            s.set(name, v);
+        }, "name"_a, "v"_a)
+        .def("set", [](Shader& s, const std::string& name, const Points& a) { s.set(name, toVecs(a)); }, "name"_a, "v"_a)
+        .def("set", nb::overload_cast<const std::string&, int>(&Shader::set), "name"_a, "v"_a)
+        .def("set", nb::overload_cast<const std::string&, double>(&Shader::set), "name"_a, "v"_a)
+        .def("set", [](Shader& s, const std::string& name, const V2& v) { s.set(name, vec2(v[0], v[1])); }, "name"_a, "v"_a)
+        .def("set", [](Shader& s, const std::string& name, const V3& v) { s.set(name, toVec(v)); }, "name"_a, "v"_a)
+        .def("set", [](Shader& s, const std::string& name, const V4& v) { s.set(name, toRGBA(v)); }, "name"_a, "v"_a)
+        // f() or f(t) gives a number or 2 to 4 numbers, which pick the uniform type
+        .def("bind", [](Shader& s, const std::string& name, nb::callable f) { bindUniform(s, name, std::move(f)); },
+             "name"_a, "f"_a)
+        .def("bind", [](Shader& s, const std::string& name) { s.bind(name); }, "name"_a)
+        .def("bind", [](Shader& s, const std::vector<std::string>& names) {
+            for (const auto& n : names)
+                s.bind(n);
+        }, "names"_a)
+        .def("bindInt", [](Shader& s, const std::string& name, nb::callable f) {
+            auto g = wrapTimed<Components>(std::move(f), "the uniform \"" + name + "\"", s.pid, Components{});
+            s.bindInt(name, std::function<int(const TimeObject&)>([g](const TimeObject& t) { return int(g(t).v[0]); }));
+        }, "name"_a, "f"_a)
+        .def("unset", &Shader::unset, "name"_a)
+        .def("isBound", &Shader::isBound, "name"_a)
+        .def("clearUniforms", &Shader::clearUniforms)
+        .def("setTexture", [](Shader& s, const std::string& name, const ShaderPtr& src, int a) { s.setTexture(name, owned(src), a); },
+             "name"_a, "src"_a, "attachment"_a = 0)
+        .def("setTexture", nb::overload_cast<const std::string&, const SnippetTexture::Spec&, Shader::Filter, Shader::Wrap>(&Shader::setTexture),
+             "name"_a, "spec"_a, "f"_a = Shader::Filter::Linear, "wrap"_a = Shader::Wrap::Clamp)
+        .def("setTexture", nb::overload_cast<const std::string&, const path&, Shader::Filter, Shader::Wrap>(&Shader::setTexture),
+             "name"_a, "image_file"_a, "f"_a = Shader::Filter::Linear, "wrap"_a = Shader::Wrap::Clamp)
+        .def("setTexture", &setTexels, "name"_a, "data"_a, "w"_a = -1, "h"_a = -1, "comps"_a = -1,
+             "f"_a = Shader::Filter::Linear, "wrap"_a = Shader::Wrap::Clamp)
+        .def("clearTexture", &Shader::clearTexture, "name"_a)
+        .def("setFloatBuffer", &Shader::setFloatBuffer, "on"_a = true)
+        .def("setPassesPerFrame", &Shader::setPassesPerFrame, "n"_a)
+        .def("setFilter", &Shader::setFilter, "f"_a)
+        .def("setWrap", &Shader::setWrap, "w"_a)
+        .def("setHidden", &Shader::setHidden, "on"_a = true)
+        .def("setTargets", &Shader::setTargets, "n"_a)
+        .def("setView", [](Shader& s, const V2& c, scalar half_height) { s.setView(vec2(c[0], c[1]), half_height); },
+             "center"_a, "half_height"_a)
+        .def("setView", [](Shader& s, const V2& c, const V2& half) { s.setView(vec2(c[0], c[1]), vec2(half[0], half[1])); },
+             "center"_a, "half"_a)
+        .def("setViewRect", [](Shader& s, const V2& lo, const V2& hi) { s.setViewRect(vec2(lo[0], lo[1]), vec2(hi[0], hi[1])); },
+             "lo"_a, "hi"_a)
+        // half() gives the half height, or the half size as 2 numbers
+        .def("bindView", [](Shader& s, nb::callable center, nb::callable half) {
+            const bool both = fromPython<Components>(half()).n >= 2;
+            auto c = keep(std::move(center), "the view center");
+            c->owner = s.pid;
+            auto cf = wrapFunction<vec2>(c, vec2::Zero());
+            auto h = keep(std::move(half), "the view size");
+            h->owner = s.pid;
+            auto hf = wrapFunction<Components>(h, Components{{{1, 1}}, 2});
+            if (both)
+                s.bindView(cf, std::function<vec2()>([hf] { auto x = hf().v; return vec2(x[0], x[1]); }));
+            else
+                s.bindView(cf, std::function<scalar()>([hf] { return hf().v[0]; }));
+        }, "center"_a, "half"_a)
+        .def("worldToScreen", [](const Shader& s, const V2& w) { return toArray1(s.worldToScreen(vec2(w[0], w[1]))); }, "w"_a)
+        .def("screenToWorld", [](const Shader& s, const V2& p) { return toArray1(s.screenToWorld(vec2(p[0], p[1]))); }, "p"_a)
+        .def("readbackMean", [](const Shader& s, int a) { return fromRGBA(s.readbackMean(a)); }, "attachment"_a = 0)
+        .def("setTextureSelf", &Shader::setTextureSelf, "name"_a, "attachment"_a = 0)
+        .def("clearTextures", &Shader::clearTextures)
+        .def("setChannel", [](Shader& s, int i, const ShaderPtr& src, int a) { s.setChannel(i, owned(src), a); }, "i"_a, "src"_a, "attachment"_a = 0)
+        .def("setChannel", nb::overload_cast<int, const path&, Shader::Filter, Shader::Wrap>(&Shader::setChannel),
+             "i"_a, "image_file"_a, "f"_a = Shader::Filter::Linear, "wrap"_a = Shader::Wrap::Clamp)
+        .def("setChannelSelf", &Shader::setChannelSelf, "i"_a, "attachment"_a = 0)
+        .def("clearChannel", &Shader::clearChannel, "i"_a)
+        .def("setData", [](Shader& s, int i, const Texels& data, int w, int h, int comps, Shader::Filter f, Shader::Wrap wrap) {
+            setTexels(s, Shader::ChannelName(i), data, w, h, comps, f, wrap);
+        }, "i"_a, "data"_a, "w"_a = -1, "h"_a = -1, "comps"_a = -1, "f"_a = Shader::Filter::Linear, "wrap"_a = Shader::Wrap::Clamp)
+        // the bytes of the array as they are, so the dtype must follow the std430 layout of the shader
+        .def("setBuffer", [](Shader& s, int binding, const nb::ndarray<nb::c_contig, nb::device::cpu>& a) {
+            s.setBuffer(binding, a.data(), a.nbytes());
+        }, "binding"_a, "data"_a)
+        .def("allocBuffer", &Shader::allocBuffer, "binding"_a, "bytes"_a)
+        // fills `out`, whose size gives the number of bytes read
+        .def("readBuffer", [](const Shader& s, int binding, nb::ndarray<nb::c_contig, nb::device::cpu> out) {
+            return s.readBuffer(binding, out.data(), out.nbytes());
+        }, "binding"_a, "out"_a)
+        .def("clearBuffer", &Shader::clearBuffer, "binding"_a)
+        .def("clearBufferData", &Shader::clearBufferData, "binding"_a, "value"_a = 0)
+        .def("shareBuffer", [](Shader& s, int b, const ShaderPtr& src, int sb) { s.shareBuffer(b, owned(src), sb); }, "binding"_a, "src"_a, "src_binding"_a)
+        // RGBA floats of shape (h, w, 4), bottom row first, or None before the first frame
+        .def("readback", [](const Shader& s, int attachment) -> nb::object {
+            std::vector<float> px;
+            if (!s.readback(px, attachment))
+                return nb::none();
+            auto* data = new float[px.size()];
+            std::copy(px.begin(), px.end(), data);
+            nb::capsule owner(data, [](void* p) noexcept { delete[] static_cast<float*>(p); });
+            const size_t w = size_t(s.bufferWidth()), h = px.size() / (4 * std::max<size_t>(w, 1));
+            return nb::cast(nb::ndarray<nb::numpy, float, nb::ndim<3>>(data, {h, w, 4}, owner));
+        }, "attachment"_a = 0)
+        .def("readbackPixel", [](const Shader& s, int x, int y, int a) { return fromRGBA(s.readbackPixel(x, y, a)); },
+             "x"_a, "y"_a, "attachment"_a = 0)
+        .def("useSceneDepth", &Shader::useSceneDepth, "on"_a = true)
+        .def("bufferWidth", &Shader::bufferWidth)
+        .def("bufferHeight", &Shader::bufferHeight);
 
     nb::class_<Mesh, PolyscopePrimitive>(m, "Mesh")
         .def_static("Add", [](const Points& V, const Indices& F, bool smooth) { return Mesh::Add(toVecs(V), toFaces(F), smooth); },
@@ -185,6 +1047,8 @@ NB_MODULE(_slope, m) {
         .def(nb::init<>())
         .def("init", [](DeckLoader& deck, const std::string& project_name, const std::string& deck_file,
                         std::optional<std::vector<std::string>> argv) {
+            if (hot.running)
+                return;
             if (!argv)
                 argv = nb::cast<std::vector<std::string>>(nb::module_::import_("sys").attr("argv"));
             argv_storage = *argv;
@@ -201,12 +1065,35 @@ NB_MODULE(_slope, m) {
                 argv_pointers.push_back(a.data());
             argv_pointers.push_back(nullptr);
             deck.init(project_name, deck_file, int(argv_storage.size()), argv_pointers.data());
+            hot.deck = &deck;
+            hot.script = std::filesystem::weakly_canonical(std::filesystem::absolute(argv_storage[0]));
+            hot.first_pid = Primitive::primitives.size();
         }, "project_name"_a, "deck_file"_a, "argv"_a = nb::none())
         .def("registerObject", [](DeckLoader& deck, const std::string& name, PrimitivePtr ptr) {
             object_names[ptr->pid] = name;
-            deck.registerObject(name, ptr);
+            live(deck).registerObject(name, owned(ptr));
         }, "name"_a, "primitive"_a)
+        .def("registerObject", [](DeckLoader& deck, const std::string& name, const Placed& p) {
+            object_names[p.pis.first->pid] = name;
+            live(deck).registerObject(name, p.pis);
+        }, "name"_a, "placed"_a)
+        .def("registerObject", [](DeckLoader& deck, const std::string& name, const PrimitiveGroup& g) {
+            live(deck).registerObject(name, g);
+        }, "name"_a, "group"_a)
+        // placer() gives relative screen coordinates, y down, as WorldToScreen does
+        .def("registerPlacer", [](DeckLoader& deck, const std::string& name, nb::callable placer) {
+            auto c = keep(std::move(placer), "the placer \"" + name + "\"");
+            live(deck).registerPlacer(name, wrapFunction<vec2>(c, vec2::Zero()));
+        }, "name"_a, "placer"_a)
         .def("run", [](DeckLoader& deck) {
+            if (hot.running)
+                return;
+            // a script started from a file runs again when it is saved
+            if (&deck == hot.deck && !Options::ExportMode && hot.script.extension() == ".py" && std::filesystem::exists(hot.script)) {
+                hot.generations.push_back({hot.first_pid, Primitive::primitives.size()});
+                hot.watching = true;
+                watchScript();
+            }
             // Python cannot see Ctrl+C while the loop holds the thread, so it quits like a C++ deck
             auto previous = std::signal(SIGINT, SIG_DFL);
             {
