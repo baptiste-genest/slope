@@ -7,6 +7,7 @@
 #include "slides/deck/items/ShaderItem.h"
 #include "slides/deck/items/JsonRead.h"
 #include "slides/core/Slideshow.h"
+#include "slides/ui/FileEditor.h"
 #include "content/screen_primitives/text/LateX.h"
 #include "content/screen_primitives/shapes/Shape2D.h"
 #include "content/screen_primitives/shapes/Stack2D.h"
@@ -19,6 +20,17 @@
 #include <spdlog/spdlog.h>
 
 namespace slope {
+
+// Reports a deck error, and opens the editor at its line when the message names one.
+static void reportDeckError(const path& deck, const std::string& msg) {
+    ReloadErrors::report(deck, "deck", msg);
+    const auto at = msg.rfind("(line ");
+    if (at == std::string::npos)
+        return;
+    const int line = std::atoi(msg.c_str() + at + 6);
+    if (line > 0)
+        FileEditor::showLine(deck, line);
+}
 
 // the manifest is authored in YAML (lighter to edit, no backslash escaping)
 // but converted to json internally
@@ -149,7 +161,7 @@ void DeckLoader::run() {
                 try {
                     build(sm);
                 } catch (const std::exception& e) {
-                    ReloadErrors::report(source_path, "deck", e.what());
+                    reportDeckError(source_path, e.what());
                     throw;
                 }
             },
@@ -254,7 +266,10 @@ void DeckLoader::parse() {
         line_of.clear();
         indexLines(root, source, line_of);
     } catch (const YAML::Exception& e) {
-        throw std::runtime_error("invalid yaml in deck file " + source_path.string() + " : " + e.what());
+        std::string msg = "invalid yaml in deck file " + source_path.string() + " : " + e.what();
+        if (!e.mark.is_null())
+            msg += " (line " + std::to_string(e.mark.line + 1) + ")";
+        throw std::runtime_error(msg);
     }
 }
 
@@ -275,7 +290,7 @@ bool DeckLoader::sourceModified() {
     } catch (std::exception& e) {
         source_unparsed = true;
         spdlog::warn("deck file unavailable or invalid: {}", e.what());
-        ReloadErrors::report(source_path, "deck", e.what());
+        reportDeckError(source_path, e.what());
     }
     return false;
 }
@@ -333,7 +348,7 @@ void DeckLoader::hotReload(Slideshow& show) {
             try {
                 build(sm);
             } catch (const std::exception& e) {
-                ReloadErrors::report(source_path, "deck", e.what());
+                reportDeckError(source_path, e.what());
                 throw;
             }
         },
