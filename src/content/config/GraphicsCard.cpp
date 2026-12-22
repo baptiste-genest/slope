@@ -1,0 +1,41 @@
+#include "content/config/GraphicsCard.h"
+#include "polyscope/render/opengl/gl_engine.h"
+#include <cstdlib>
+#include <filesystem>
+
+#ifdef __linux__
+namespace {
+constexpr const char* kOffload = "__NV_PRIME_RENDER_OFFLOAD";
+constexpr const char* kVendor = "__GLX_VENDOR_LIBRARY_NAME";
+
+bool hasLocalNvidia() {
+    const char* display = std::getenv("DISPLAY");
+    std::error_code ec;
+    return display && display[0] == ':' && std::filesystem::exists("/proc/driver/nvidia/version", ec);
+}
+} // namespace
+
+slope::PreferNvidia::PreferNvidia() {
+    if (std::getenv(kOffload) || std::getenv(kVendor) || !hasLocalNvidia())
+        return;
+    setenv(kOffload, "1", 1);
+    setenv(kVendor, "nvidia", 1);
+    asked = true;
+}
+
+// the programs slope opens, such as the editor, keep the default card
+slope::PreferNvidia::~PreferNvidia() {
+    if (!asked)
+        return;
+    unsetenv(kOffload);
+    unsetenv(kVendor);
+}
+#else
+slope::PreferNvidia::PreferNvidia() {}
+slope::PreferNvidia::~PreferNvidia() {}
+#endif
+
+std::string slope::graphicsCardName() {
+    const auto* name = glGetString(GL_RENDERER);
+    return name ? reinterpret_cast<const char*>(name) : "unknown";
+}

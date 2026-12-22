@@ -1,5 +1,6 @@
 #include "slides/core/Slideshow.h"
 #include "slides/output/Outputs.h"
+#include "content/config/GraphicsCard.h"
 #include "content/config/ReloadErrors.h"
 #include "content/screen_primitives/text/LateX.h"
 #include "content/screen_primitives/text/Code.h"
@@ -410,8 +411,11 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
             spdlog::warn("--hidden_window needs EGL, using a window instead : {}", e.what());
             polyscope::init();
         }
-    } else
+    } else {
+        const PreferNvidia during_init;
         polyscope::init();
+    }
+    spdlog::info("GPU : {}", graphicsCardName());
     polyscope::options::buildGui = false;
     polyscope::options::autocenterStructures = false;
     polyscope::options::autoscaleStructures = false;
