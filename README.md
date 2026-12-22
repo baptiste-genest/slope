@@ -14,6 +14,7 @@ The goal is to allow researchers, teachers and geometry lovers to easily illustr
 
 ### Main features:
 
+- :fire: **Python bindings** :fire: `pip install slope-slides`, and even the animations are hot-reloaded, see [the Python page](https://slopedoc.github.io/deck/python/)
 - Easy integration of all polyscope primitives and quantities
 - LaTeX compilation, with hot-reloading
 - Slides can be composed in a hot-reloadable YAML deck, editable while running
