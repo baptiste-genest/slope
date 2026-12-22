@@ -43,10 +43,16 @@ struct LineRequest {
     std::filesystem::path file;
     int line = 0;
     bool asked = false;
+    slope::TimeStamp when = slope::Time::now();
 };
 std::optional<LineRequest>& requestedLine() {
     static std::optional<LineRequest> r;
     return r;
+}
+// When this editor last saved a file, so an error can tell its own reload from another editor's.
+std::optional<slope::TimeStamp>& lastSave() {
+    static std::optional<slope::TimeStamp> t;
+    return t;
 }
 
 std::filesystem::path normalized(const std::filesystem::path& p) {
@@ -299,6 +305,7 @@ bool FileEditor::saveToDisk() {
 
     disk_mtime = fs::last_write_time(current, ec);
     dirty = false;
+    lastSave() = Time::now();
     spdlog::info("[file-editor] saved {}", current.string());
     return true;
 }
@@ -680,7 +687,10 @@ void FileEditor::draw(WindowManager& wm) {
 
     // asked once, so declining to leave an unsaved file is not asked again every frame
     if (auto& req = requestedLine()) {
-        if (!req->asked) {
+        // A file saved elsewhere, by an agent for instance, must not take the open one away.
+        const bool saved_here = lastSave() && *lastSave() <= req->when &&
+                                std::chrono::duration<double>(req->when - *lastSave()).count() < 5;
+        if (!req->asked && (current == req->file || saved_here)) {
             req->asked = true;
             requestOpen(req->file);
         }

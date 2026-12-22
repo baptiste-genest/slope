@@ -1,4 +1,6 @@
 #include "slides/output/Outputs.h"
+#include "slides/core/Slideshow.h"
+#include "content/config/ReloadErrors.h"
 #include "polyscope/polyscope.h"
 #include "polyscope/screenshot.h"
 
@@ -24,4 +26,33 @@ std::vector<unsigned char> slope::output::captureToBuffer() {
 
 std::string slope::output::quote(const std::string& s) {
     return "\"" + s + "\"";
+}
+
+std::string slope::output::jsonString(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\')
+            out += '\\', out += char(c);
+        else if (c == '\n')
+            out += "\\n";
+        else if (c < 0x20)
+            out += ' ';
+        else
+            out += char(c);
+    }
+    return out + "\"";
+}
+
+std::string slope::output::slidesAndErrorsJson(const Slideshow& show) {
+    // number is what the slide shows in its corner, so what the author calls it
+    std::string json = ",\n  \"slides\": [";
+    for (int i = 0; i < show.slideCount(); i++)
+        json += std::string(i ? "," : "") + "\n    {\"number\": " + std::to_string(show.slideNumber(i)) + ", \"title\": " + jsonString(show.slideTitle(i)) + "}";
+    json += "\n  ],\n  \"errors\": [";
+    bool first = true;
+    for (const auto& [file, msg] : ReloadErrors::all()) {
+        json += std::string(first ? "" : ",") + "\n    {\"file\": " + jsonString(file.generic_string()) + ", \"message\": " + jsonString(msg) + "}";
+        first = false;
+    }
+    return json + (first ? "]\n" : "\n  ]\n");
 }

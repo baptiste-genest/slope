@@ -163,6 +163,7 @@ void slope::Slideshow::play() {
     ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
 
     Canvas::BeginRenderFov();
+    output::liveStatus(*this);
 }
 
 // inverse of polyscope's tonemapping, so its clear colour lands on the slide colour
@@ -509,6 +510,7 @@ void slope::Slideshow::run() {
         runInPage();
 #else
         polyscope::show();
+        output::endLiveStatus();
 #endif
     } else if (Options::ShotSlide >= 0) {
         output::shot(*this);

@@ -21,11 +21,19 @@ void video(Slideshow& show);
 // One slide, or instants of it, with a status.json (--shot).
 void shot(Slideshow& show);
 
+// Writes <cache>/live.json when what the live window shows changed. Called each frame.
+void liveStatus(const Slideshow& show);
+// Removes live.json, once the window is closed.
+void endLiveStatus();
+
 // Draws what the show is set to and saves it, or only draws it when png is empty.
 void capture(const std::filesystem::path& png);
 // Draws what the show is set to, RGBA bottom row first.
 std::vector<unsigned char> captureToBuffer();
 std::string quote(const std::string& s);
+std::string jsonString(const std::string& s);
+// "slides" and "errors", the entries status.json and live.json share.
+std::string slidesAndErrorsJson(const Slideshow& show);
 
 } // namespace output
 } // namespace slope

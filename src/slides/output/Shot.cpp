@@ -1,6 +1,5 @@
 #include "slides/output/Outputs.h"
 #include "slides/core/Slideshow.h"
-#include "content/config/ReloadErrors.h"
 #include "polyscope/polyscope.h"
 #include "polyscope/screenshot.h"
 #include <algorithm>
@@ -8,21 +7,6 @@
 #include <fstream>
 
 namespace {
-std::string jsonString(const std::string& s) {
-    std::string out = "\"";
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\')
-            out += '\\', out += char(c);
-        else if (c == '\n')
-            out += "\\n";
-        else if (c < 0x20)
-            out += ' ';
-        else
-            out += char(c);
-    }
-    return out + "\"";
-}
-
 // Draws slide n at each time, at half size side by side, into png.
 void sheet(slope::Slideshow& show, int n, const std::vector<double>& times, const slope::path& png) {
     using namespace slope;
@@ -93,17 +77,7 @@ void slope::output::shot(Slideshow& show) {
         // seconds after the slide change, as in times
         json += ",\n  \"settled_after\": " + std::to_string(show.changeDuration(n));
     }
-    // number is what the slide shows in its corner, so what the author calls it
-    json += ",\n  \"slides\": [";
-    for (int i = 0; i < show.slideCount(); i++)
-        json += std::string(i ? "," : "") + "\n    {\"number\": " + std::to_string(show.slideNumber(i)) + ", \"title\": " + jsonString(show.slideTitle(i)) + "}";
-    json += "\n  ],\n  \"errors\": [";
-    bool first = true;
-    for (const auto& [file, msg] : ReloadErrors::all()) {
-        json += std::string(first ? "" : ",") + "\n    {\"file\": " + jsonString(file.generic_string()) + ", \"message\": " + jsonString(msg) + "}";
-        first = false;
-    }
-    json += first ? "]\n}\n" : "\n  ]\n}\n";
+    json += slidesAndErrorsJson(show) + "}\n";
     std::ofstream(dir / "status.json") << json;
     spdlog::info("--shot wrote {}", exists ? png.string() : (dir / "status.json").string());
     if (!exists)

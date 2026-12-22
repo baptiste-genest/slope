@@ -90,6 +90,7 @@ public:
     // Gives polyscope back its frame.
     void endOffline();
     int slideCount() const { return (int)slides.size(); }
+    int currentSlide() const { return (int)state.current; }
     std::string slideTitle(int i) const { return slides[i].getTitle(); }
     // Number shown in the corner of slide i, from 1, or 0 for none.
     int slideNumber(int i) const { return hud.number(i); }
