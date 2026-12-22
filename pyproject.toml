@@ -70,6 +70,10 @@ manylinux-aarch64-image = "manylinux_2_28"
 # headers for glfw, which loads the X11 extensions and OpenGL at run time
 before-all = "dnf install -y libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel mesa-libGL-devel mesa-libEGL-devel"
 
+[tool.cibuildwheel.windows]
+# Windows runners have the memory for 4 jobs
+environment = { SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "4" }
+
 [tool.cibuildwheel.macos]
 # std::filesystem needs 10.15, and arm64 Macs start at 11.0
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "2" }
