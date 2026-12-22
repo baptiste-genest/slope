@@ -1,15 +1,35 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "nanobind==2.10.2"]
+requires = ["scikit-build-core>=0.11", "nanobind==2.10.2", "setuptools-scm>=8"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "slope-slides"
-version = "0.0.1"
+# from the last git tag, v0.2.3 gives 0.2.3
+dynamic = ["version"]
 description = "3D slides on top of your scientific code"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Baptiste Genest" }]
 requires-python = ">=3.10"
 dependencies = ["numpy"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Multimedia :: Graphics :: Presentation",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Homepage = "https://github.com/baptiste-genest/slope"
+Documentation = "https://slopedoc.github.io/"
+Source = "https://github.com/baptiste-genest/slope"
 
 [tool.scikit-build]
+metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 # kept between installs, because a new dir builds polyscope and the other dependencies again
 build-dir = "build/python"
 cmake.build-type = "Release"
@@ -18,6 +38,13 @@ install.components = ["python"]
 wheel.packages = ["python/slope"]
 # one wheel for Python 3.12 and later, and one wheel for each older version
 wheel.py-api = "cp312"
+# private folders of a sandbox checkout never go into an sdist
+sdist.exclude = ["dev", "docs", "examples", ".claude", "release_notes_*"]
+
+[tool.setuptools_scm]
+# PyPI refuses the +g<hash> part of a version between two tags
+local_scheme = "no-local-version"
+fallback_version = "0.0.0"
 
 [tool.scikit-build.cmake.define]
 SLOPE_PYTHON = "ON"
