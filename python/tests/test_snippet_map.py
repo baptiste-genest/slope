@@ -1,4 +1,7 @@
 # SnippetFn.map calls a snippet function once per row of numpy arrays, the loop in C++.
+from conftest import needs_display
+
+pytestmark = needs_display
 
 SNIPPETS = '''\
 --- affine
