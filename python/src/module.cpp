@@ -1,4 +1,5 @@
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -621,6 +622,18 @@ NB_MODULE(_slope, m) {
 
     nb::module_::import_("atexit").attr("register")(nb::cpp_function([] { releaseCallables(); }));
 
+    // A wheel built elsewhere carries its shaders and queries next to the module.
+    m.def("_useDataDir", [](const std::string& dir) {
+        auto pick = [&](std::string& option, const char* env, const char* sub) {
+            if (const char* e = std::getenv(env); e && *e)
+                option = e;
+            else if (!std::filesystem::is_directory(option) && std::filesystem::is_directory(path(dir) / sub))
+                option = (path(dir) / sub).string() + "/";
+        };
+        pick(Options::ShaderPath, "SLOPE_SHADER_PATH", "shaders");
+        pick(Options::QueryPath, "SLOPE_QUERY_PATH", "queries");
+    }, "dir"_a);
+
     // polyscope's own message does not say what to call
     nb::register_exception_translator([](const std::exception_ptr& p, void*) {
         try {
@@ -691,7 +704,12 @@ NB_MODULE(_slope, m) {
 
     nb::class_<Options>(m, "Options")
         .def_prop_rw_static("ProjectPath", [](nb::handle) { return Options::ProjectPath; },
-                            [](nb::handle, const std::string& p) { Options::ProjectPath = p; });
+                            [](nb::handle, const std::string& p) { Options::ProjectPath = p; })
+        // where the shader stdlib and the code highlighting are read from
+        .def_prop_rw_static("ShaderPath", [](nb::handle) { return Options::ShaderPath; },
+                            [](nb::handle, const std::string& p) { Options::ShaderPath = p; })
+        .def_prop_rw_static("QueryPath", [](nb::handle) { return Options::QueryPath; },
+                            [](nb::handle, const std::string& p) { Options::QueryPath = p; });
 
     // ---------- Params
     auto params = nb::class_<Params>(m, "Params");
@@ -1189,6 +1207,8 @@ NB_MODULE(_slope, m) {
             if (!argv)
                 argv = nb::cast<std::vector<std::string>>(nb::module_::import_("sys").attr("argv"));
             argv_storage = *argv;
+            if (std::find(argv_storage.begin(), argv_storage.end(), "--export_web") != argv_storage.end())
+                throw std::runtime_error("--export_web works for C++ decks only, Python decks cannot be exported to the web yet");
             if (argv_storage.empty())
                 argv_storage.push_back("python");
             // a script's folder is its project, else the working directory (python -c, Jupyter)

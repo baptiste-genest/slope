@@ -21,10 +21,25 @@ def finish(exit_now=False):
         os._exit(0)
 '''
 
-needs_display = pytest.mark.skipif(
-    sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
-    reason="slope opens a window",
-)
+needs_display = pytest.mark.window
+
+
+def pytest_addoption(parser):
+    parser.addoption("--headless", action="store_true", help="skip the tests that open a window, for machines without OpenGL 3")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "window: the test opens a window")
+
+
+def pytest_collection_modifyitems(config, items):
+    no_screen = sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    if not (no_screen or config.getoption("--headless")):
+        return
+    skip = pytest.mark.skip(reason="slope opens a window")
+    for item in items:
+        if "window" in item.keywords:
+            item.add_marker(skip)
 
 
 class Run:
