@@ -4,6 +4,7 @@
 #include "content/config/Options.h"
 #include "content/config/io.h"
 #include "spdlog/spdlog.h"
+#include <algorithm>
 #include <cassert>
 #include <stdexcept>
 #include <spdlog/spdlog.h>
@@ -52,13 +53,28 @@ int slope::parseCLI(int argc, char** argv) {
             } else if (arg == "--record_dwell" && i + 1 < argc) {
                 Options::RecordDwell = std::stod(argv[++i]);
             } else if (arg == "--shot" && i + 1 < argc) {
-                // 7 for the settled slide, 7@0,0.5,1 for those instants after the slide change
+                // 7, 1,3,5, 2-6 or all for settled slides, 7@0,0.5,1 for instants after the change into 7
                 Options::ExportMode = true;
+                Options::ShotMode = true;
                 const std::string spec = argv[++i];
                 const size_t at = spec.find('@');
-                Options::ShotSlide = std::stoi(spec.substr(0, at));
-                if (Options::ShotSlide < 0)
-                    throw std::invalid_argument("negative slide");
+                const std::string slides = spec.substr(0, at);
+                if (slides != "all") {
+                    for (size_t from = 0; from <= slides.size();) {
+                        const size_t comma = std::min(slides.find(',', from), slides.size());
+                        const std::string item = slides.substr(from, comma - from);
+                        const size_t dash = item.find('-', 1);
+                        const int a = std::stoi(item.substr(0, dash));
+                        const int b = dash == std::string::npos ? a : std::stoi(item.substr(dash + 1));
+                        if (a < 0 || b < a)
+                            throw std::invalid_argument("bad slide range");
+                        for (int k = a; k <= b; k++)
+                            Options::ShotSlides.push_back(k);
+                        from = comma + 1;
+                    }
+                }
+                if (at != std::string::npos && Options::ShotSlides.size() != 1)
+                    throw std::invalid_argument("instants need one slide");
                 for (size_t from = at; from != std::string::npos;) {
                     const size_t comma = spec.find(',', from + 1);
                     Options::ShotTimes.push_back(std::stod(spec.substr(from + 1, comma - from - 1)));
@@ -66,6 +82,8 @@ int slope::parseCLI(int argc, char** argv) {
                 }
                 if (Options::ShotTimes.size() > 9)
                     throw std::invalid_argument("too many instants");
+            } else if (arg == "--shot_dir" && i + 1 < argc) {
+                Options::ShotDir = argv[++i];
             } else if (arg == "--export_web") {
                 Options::ExportMode = true;
                 Options::WebExport = path(argv[0]).stem().string();

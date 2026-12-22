@@ -34,8 +34,12 @@ struct Options {
     /// Seconds each settled slide is held, clocks still running, for --record
     static double RecordDwell;
 
-    /// Slide drawn by --shot into <cache>/shots, -1 otherwise
-    static int ShotSlide;
+    /// True with --shot
+    static bool ShotMode;
+    /// Slides drawn by --shot, from 0, every slide when empty
+    static std::vector<int> ShotSlides;
+    /// Folder of the --shot images, <cache>/shots when empty (--shot_dir)
+    static std::string ShotDir;
     // The live loop runs without a window, on EGL (--hidden_window), for tests.
     static bool HiddenWindow;
     /// Seconds after the slide change drawn by --shot, side by side, or the settled slide when empty

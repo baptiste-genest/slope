@@ -394,8 +394,8 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
     };
 
     polyscope::options::allowHeadlessBackends = slope::Options::ExportMode || slope::Options::CompileShadersOnly;
-    // a shot taken next to a live window must not overwrite its imgui.ini and polyscope prefs
-    if (Options::ShotSlide >= 0)
+    // an output made without a window writes no imgui.ini or polyscope prefs into the project
+    if (Options::ExportMode)
         polyscope::options::usePrefsFile = false;
     polyscope::view::windowWidth = (int)Options::ScreenResolutionWidth;
     polyscope::view::windowHeight = (int)Options::ScreenResolutionHeight;
@@ -523,7 +523,7 @@ void slope::Slideshow::run() {
         polyscope::show();
         output::endLiveStatus();
 #endif
-    } else if (Options::ShotSlide >= 0) {
+    } else if (Options::ShotMode) {
         output::shot(*this);
     } else if (!Options::WebExport.empty()) {
         output::web(*this);
