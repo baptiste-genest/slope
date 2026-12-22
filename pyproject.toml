@@ -71,8 +71,8 @@ manylinux-aarch64-image = "manylinux_2_28"
 before-all = "dnf install -y libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel mesa-libGL-devel mesa-libEGL-devel"
 
 [tool.cibuildwheel.windows]
-# Windows runners have the memory for 4 jobs
-environment = { SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "4" }
+# MSBuild compiles the files of one project one by one, unless cl gets /MP
+environment = { SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "2", CL = "/MP4" }
 
 [tool.cibuildwheel.macos]
 # std::filesystem needs 10.15, and arm64 Macs start at 11.0
