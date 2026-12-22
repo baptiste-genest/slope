@@ -73,4 +73,5 @@ before-all = "dnf install -y libX11-devel libXrandr-devel libXinerama-devel libX
 [tool.cibuildwheel.macos]
 # std::filesystem needs 10.15, and arm64 Macs start at 11.0
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "2" }
-archs = ["arm64", "x86_64"]
+# each Mac builds its own arch, LuaJIT does not cross compile
+archs = ["native"]
