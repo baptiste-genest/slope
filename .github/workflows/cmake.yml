@@ -3,8 +3,29 @@ name: CI
 on:
   push:
     branches: [ main ]
+    # files this workflow never builds nor tests
+    paths-ignore:
+      - '**.md'
+      - LICENSE
+      - .clang-format
+      - .gitignore
+      - templates/**
+      - python/**
+      - pyproject.toml
+      - .github/workflows/wheels.yml
+      - .github/workflows/web-export.yml
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - LICENSE
+      - .clang-format
+      - .gitignore
+      - templates/**
+      - python/**
+      - pyproject.toml
+      - .github/workflows/wheels.yml
+      - .github/workflows/web-export.yml
   workflow_dispatch:
 
 jobs:
