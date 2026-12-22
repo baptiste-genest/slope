@@ -3,10 +3,10 @@ requires = ["scikit-build-core>=0.10", "nanobind==2.10.2"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "slope"
+name = "slope-slides"
 version = "0.0.1"
 description = "3D slides on top of your scientific code"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["numpy"]
 
 [tool.scikit-build]
@@ -16,6 +16,34 @@ cmake.build-type = "Release"
 build.targets = ["_slope", "_slope_stub"]
 install.components = ["python"]
 wheel.packages = ["python/slope"]
+# one wheel for every Python from 3.12, older ones get their own
+wheel.py-api = "cp312"
 
 [tool.scikit-build.cmake.define]
 SLOPE_PYTHON = "ON"
+
+[tool.cibuildwheel]
+# the cp312 wheel is abi3, so it serves every later Python too
+build = ["cp310-*", "cp311-*", "cp312-*"]
+skip = ["*-musllinux_*", "*-win32", "*_i686"]
+build-verbosity = 1
+test-requires = ["pytest"]
+# CI machines have no OpenGL 3, so only the tests without a window run
+test-command = "pytest {project}/python/tests -q -p no:cacheprovider --headless"
+
+[tool.cibuildwheel.environment]
+# one build dir per Python, a shared one would keep the first Python in its cache
+SKBUILD_BUILD_DIR = "build/{wheel_tag}"
+# more jobs exhaust a runner's memory on polyscope and Eigen
+CMAKE_BUILD_PARALLEL_LEVEL = "2"
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+# headers for glfw, which loads the X11 extensions and OpenGL at run time
+before-all = "dnf install -y libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel mesa-libGL-devel mesa-libEGL-devel"
+
+[tool.cibuildwheel.macos]
+# arm64 Macs start at 11.0, and std::filesystem needs 10.15 anyway
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "2" }
+archs = ["arm64", "x86_64"]

@@ -1,4 +1,4 @@
-find_package(Python 3.9 COMPONENTS Interpreter Development.Module REQUIRED)
+find_package(Python 3.10 COMPONENTS Interpreter Development.Module ${SKBUILD_SABI_COMPONENT} REQUIRED)
 find_package(nanobind CONFIG REQUIRED)
 
 # the bindings of the official polyscope package, same polyscope version as slope
@@ -25,11 +25,16 @@ endif()
 file(GLOB_RECURSE _psb_src ${polyscope_py_SOURCE_DIR}/src/cpp/*.cpp)
 list(FILTER _psb_src EXCLUDE REGEX "/src/cpp/core\\.cpp$")
 
-nanobind_add_module(_slope NB_STATIC src/module.cpp ${_psb_core} ${_psb_src})
+nanobind_add_module(_slope NB_STATIC STABLE_ABI src/module.cpp ${_psb_core} ${_psb_src})
 target_include_directories(_slope PRIVATE ${polyscope_py_SOURCE_DIR}/src/cpp)
 target_link_libraries(_slope PRIVATE slope)
 
 install(TARGETS _slope LIBRARY DESTINATION slope COMPONENT python)
+# read at run time, found next to the module once installed
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/shaders/ DESTINATION slope/shaders COMPONENT python
+        FILES_MATCHING PATTERN "*.glsl")
+install(DIRECTORY ${SLOPE_QUERY_BUILD_DIR}/ DESTINATION slope/queries COMPONENT python
+        FILES_MATCHING PATTERN "*.scm")
 
 # type stubs, so editors complete slope's API
 set(_stubs ${CMAKE_CURRENT_BINARY_DIR}/stubs/_slope)
