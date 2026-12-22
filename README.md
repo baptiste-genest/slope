@@ -5,7 +5,7 @@ Exporting scientific results or complicated concepts into pretty presentations i
 
 But talking about graphics and geometry without 3D is both a waste of joy and clarity.
 
-Hence we propose **Slope**, a 3D slide engine built on top of [Polyscope](https://polyscope.run/), which can be loaded on top of your scientific code!
+Hence we propose **Slope**, a 3D slide engine based on [Polyscope](https://polyscope.run/), which you can add to your scientific code!
 
 The goal is to allow researchers, teachers and geometry lovers to easily illustrate concepts with *pretty & interactive* 3D slides and animations.
 <p align="center">
@@ -17,17 +17,17 @@ The goal is to allow researchers, teachers and geometry lovers to easily illustr
 - :fire: **Python bindings** :fire: `pip install slope-slides`, and even the animations are hot-reloaded, see [the Python page](https://slopedoc.github.io/deck/python/)
 - Easy integration of all polyscope primitives and quantities
 - LaTeX compilation, with hot-reloading
-- Slides can be composed in a hot-reloadable YAML deck, editable while running
+- Slides written in a YAML deck, which you can edit while the talk runs
 - :fire: **In-App text editor & documentation!** :fire:
 - :fire: **Live shaders, synchronizable with polyscope!** :fire:
-- :fire: **Animation logic in hot-reloaded Lua snippets** :fire:, and values tunable live while the show runs
+- :fire: **Animation logic in hot-reloaded Lua snippets** :fire:, and values that you can change during the talk
 - Full control over objects and animations
 - Automatic transitions
 - Step by step code display
 - Plots drawn live: curves, scatters and log axes, from a file, a formula or your own data
 - Interactivity with ImGui widgets
-- Possible forced breaks to control the pace of the presentation and talk rehearsal mode
-- 3D world to screen tracking
+- Forced pauses to control the pace of the talk, and a rehearsal mode
+- Text and items that follow a point of the 3D scene
 
 ### Python
 
@@ -35,7 +35,7 @@ The goal is to allow researchers, teachers and geometry lovers to easily illustr
 pip install slope-slides
 ```
 
-The deck is the same YAML file, and a Python script registers its objects. Saving the script reloads it while the talk runs, with nothing to compile.
+The deck is the same YAML file, and a Python script registers its objects. When you save the script, slope reloads it during the talk, with nothing to compile.
 
 ```python
 import numpy as np
@@ -56,11 +56,11 @@ deck.registerObject("bunny", bunny)
 deck.run()
 ```
 
-Run it with `python talk.py`. LaTeX, ImageMagick, Ghostscript and ffmpeg are needed as for C++, see below. More in the [Python page](https://slopedoc.github.io/deck/python/) and in the `*_python` [examples](https://github.com/baptiste-genest/SlopeExamples).
+Run it with `python talk.py`. LaTeX, ImageMagick, Ghostscript and ffmpeg are needed as for C++, see below. More details on the [Python page](https://slopedoc.github.io/deck/python/) and in the `*_python` [examples](https://github.com/baptiste-genest/SlopeExamples).
 
 ### Presentations with *Slope*:
 
-Here is a link to a youtube playlist containing presentations with Slope : [link](https://youtube.com/playlist?list=PLmC_RrzoO5-dHpV4h-ZX7077p0G-bjQWw&si=YfHUrDVlMtzPaDGn). Please let me know if you want to add your presentation to the list!
+Here is a [YouTube playlist](https://youtube.com/playlist?list=PLmC_RrzoO5-dHpV4h-ZX7077p0G-bjQWw&si=YfHUrDVlMtzPaDGn) of presentations made with Slope. Please let me know if you want to add your presentation to the list!
 
 ### Install dependencies
 
@@ -68,6 +68,11 @@ Here is a link to a youtube playlist containing presentations with Slope : [link
 ```
 sudo apt-get update
 sudo apt-get install -y build-essential cmake git xorg-dev libglu1-mesa-dev libgl1-mesa-dev libegl-dev libgl1-mesa-dri imagemagick ghostscript texlive-latex-base texlive-latex-extra texlive-latex-recommended texlive-fonts-recommended ffmpeg
+```
+Then build:
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
 ```
 
 #### Windows
@@ -82,4 +87,4 @@ cmake --build build
 ```
 The webcam is not available on Windows yet.
 
-LaTeX, ImageMagick, Ghostscript and ffmpeg are looked for when slope runs, so they can be installed or moved after the build. Point at one slope does not find with `SLOPE_PDFLATEX`, `SLOPE_MAGICK`, `SLOPE_GHOSTSCRIPT`, `SLOPE_FFMPEG` or `SLOPE_FFPROBE`.
+Slope looks for LaTeX, ImageMagick, Ghostscript and ffmpeg when it starts, so you can install or move them after the build. If slope does not find one of them, give its path with `SLOPE_PDFLATEX`, `SLOPE_MAGICK`, `SLOPE_GHOSTSCRIPT`, `SLOPE_FFMPEG` or `SLOPE_FFPROBE`.
