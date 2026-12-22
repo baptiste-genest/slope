@@ -1,5 +1,5 @@
 #include "slides/core/Slideshow.h"
-#include "content/config/ExternalTools.h"
+#include "slides/output/Outputs.h"
 #include "content/config/ReloadErrors.h"
 #include "content/screen_primitives/text/LateX.h"
 #include "content/screen_primitives/text/Code.h"
@@ -393,6 +393,9 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
     };
 
     polyscope::options::allowHeadlessBackends = slope::Options::ExportMode || slope::Options::CompileShadersOnly;
+    // a shot taken next to a live window must not overwrite its imgui.ini and polyscope prefs
+    if (Options::ShotSlide >= 0)
+        polyscope::options::usePrefsFile = false;
     polyscope::view::windowWidth = (int)Options::ScreenResolutionWidth;
     polyscope::view::windowHeight = (int)Options::ScreenResolutionHeight;
 
@@ -507,14 +510,16 @@ void slope::Slideshow::run() {
 #else
         polyscope::show();
 #endif
+    } else if (Options::ShotSlide >= 0) {
+        output::shot(*this);
     } else if (!Options::WebExport.empty()) {
-        exportWeb();
+        output::web(*this);
     } else if (Options::RecordMode) {
-        recordVideo();
+        output::video(*this);
     } else if (Options::ExportTransitionSamples > 0) {
-        exportTransitions();
+        output::transitions(*this);
     } else {
-        exportPDF();
+        output::pdf(*this);
     }
 }
 
@@ -527,46 +532,73 @@ void slope::Slideshow::initializeSlides() {
     slides[state.current].setCam();
 }
 
-namespace {
-std::string quote(const std::string& s) { return "\"" + s + "\""; }
-} // namespace
-
-void slope::Slideshow::renderStills(const std::function<path(int)>& slidePng, int count) {
-    if (!initialized)
-        initializeSlides();
-
-    const TimeTypeSec settle_time = 10;
-
-    polyscope::state::userCallback = [this, settle_time]() {
-        ImGuiWindowConfig();
-        ImGui::Begin("Slope", NULL, window_flags);
-        for (auto& s : slides[state.current])
-            s.first->settleInnerTime(settle_time);
-        state.from_action = Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(settle_time));
+// One frame without a window: the current slide settled, or offline.dt seconds after its change.
+void slope::Slideshow::drawOffline() {
+    ImGuiWindowConfig();
+    ImGui::Begin("Slope", NULL, window_flags);
+    auto backdate = [](TimeTypeSec s) {
+        return Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(s));
+    };
+    auto& CS = slides[state.current];
+    if (offline.settled) {
+        for (auto& s : CS)
+            s.first->settleInnerTime(Settled);
+        state.from_action = backdate(Settled);
         noteSlideArrival();
         // An export runs the whole show in milliseconds, so a keyframe reached
         // two slides ago is only milliseconds old and an ease built on it would
         // render mid flight. Back date every arrival, as from_action is.
         for (auto& [slide, when] : slide_times)
-            when = TimeFrom(from_begin) - settle_time;
+            when = TimeFrom(from_begin) - Settled;
         TimeObject T = getTimeObject();
         Snippet::setTime(T);
-        // export renders settled slides, so no lerp out of the previous one
+        // settled, so no lerp out of the previous slide
         updateBackground(1);
-        auto& CS = slides[state.current];
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
         for (auto& s : CS.getDepthSorted())
             s.first->play(T, CS[s.first]);
-        if (display_slide_number)
-            hud.drawSlideNumber(state.current);
-        ImGui::End();
-        Canvas::BeginRenderFov();
-    };
+    } else {
+        const TimeTypeSec dt = offline.dt;
+        // the clock renderSlide reads, so t is exactly the sample time
+        state.from_action = backdate(dt);
+        // every arrival, since noteSlideArrival only knows the current slide
+        const TimeTypeSec now = TimeFrom(from_begin);
+        for (int k = 0; k <= (int)state.current; k++)
+            slide_times[k] = now - (k == (int)state.current ? dt : Settled);
+        // one arriving on this very change enters at the midpoint, not before
+        for (auto& p : CS)
+            p.first->settleInnerTime(offline.appearing.count(p.first) ? std::max<TimeTypeSec>(0, dt - transitionTime)
+                                                                      : Settled + (offline.clocks_run ? dt : 0));
+        TimeObject T = getTimeObject();
+        // the wall clock delta is microseconds here, and nothing could integrate it
+        T.delta_time = offline.step;
+        T.slide_progress = transitionProgress(dt);
+        TimeObject ST = T;
+        ST.transition_parameter = T.slide_progress;
+        Snippet::setTime(ST);
+        updateBackground(T.slide_progress);
+        polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
+        renderSlide(dt, CS, T);
+    }
+    if (display_slide_number)
+        hud.drawSlideNumber(state.current);
+    if (!offline.label.empty()) {
+        const float size = 2 * ImGui::GetFontSize();
+        const ImVec2 at(size * 0.5f, size * 0.5f);
+        const ImVec2 box = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, offline.label.c_str());
+        auto* draw = ImGui::GetForegroundDrawList();
+        draw->AddRectFilled(ImVec2(at.x - 8, at.y - 4), ImVec2(at.x + box.x + 8, at.y + box.y + 4), IM_COL32(255, 255, 255, 230), 6);
+        draw->AddText(ImGui::GetFont(), size, at, IM_COL32(0, 0, 0, 255), offline.label.c_str());
+    }
+    ImGui::End();
+    Canvas::BeginRenderFov();
+}
 
-    polyscope::ScreenshotOptions opts;
-    opts.includeUI = true;
-    opts.transparentBackground = false;
-
+void slope::Slideshow::stills(int count, const std::function<void(int)>& each) {
+    if (!initialized)
+        initializeSlides();
+    offline = Offline();
+    polyscope::state::userCallback = [this] { drawOffline(); };
     for (int i = 0; i < count; i++) {
         spdlog::info("exporting slide {} / {}", i + 1, count);
         state.current = i;
@@ -577,292 +609,53 @@ void slope::Slideshow::renderStills(const std::function<path(int)>& slidePng, in
                 s->enable();
         }
         slides[i].setCam();
-        if (const path png = slidePng(i); png.empty())
-            polyscope::screenshotToBuffer(opts);
-        else
-            polyscope::screenshot(png.string(), opts);
+        each(i);
     }
-
     polyscope::state::userCallback = nullptr;
 }
 
-void slope::Slideshow::exportWeb() {
-    auto refuseOutsideFiles = [] {
-        if (Options::OutsideProject.empty())
-            return;
-        spdlog::error("[web] only the project folder {} goes in the page, move these files into it:", Options::ProjectPath);
-        for (const auto& f : Options::OutsideProject)
-            spdlog::error("[web]   {}", f);
-        std::exit(1);
-    };
-    refuseOutsideFiles();
-    const path work = path(Options::BuildPath) / "web_export" / Options::WebExport;
-    std::filesystem::remove_all(work);
-    std::filesystem::create_directories(work);
-    // every slide is drawn, a plot only makes the text of its legend then
-    renderStills([&](int i) { return i ? path() : work / "poster.png"; }, (int)slides.size());
-    refuseOutsideFiles(); // those opened while drawing
-    Latex::CopyImagesTo(work / "latex");
-
-    // generic, a path ending with "\\" would escape the quote after it on Windows
-    const std::pair<const char*, std::string> args[] = {
-        {"WORK", work.generic_string()}, {"TARGET", Options::WebExport}, {"TITLE", Options::ProjectName},
-        {"PROJECT", std::filesystem::absolute(Options::ProjectPath).generic_string()}, {"BUILD", Options::BuildPath},
-        {"OUT", std::filesystem::current_path().generic_string()}};
-    std::string cmd = quote(Options::PathToCMAKE);
-    for (const auto& [name, value] : args)
-        cmd += " " + quote(std::string("-D") + name + "=" + value);
-    if (runCommand(cmd + " -P " + quote(Options::WebScripts + "/export.cmake")) != 0)
-        std::exit(1);
-    if (!Options::WebProblems.empty())
-        spdlog::warn("[web] the page is written, but this will not show in it:");
-    for (const auto& p : Options::WebProblems)
-        spdlog::warn("[web]   {}", p);
-}
-
-void slope::Slideshow::exportPDF() {
-    // /tmp is POSIX only, this is %TEMP% on Windows and /tmp elsewhere
-    const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path();
-    auto slidePng = [&](int i) {
-        return tmp_dir / ("slope_export_slide_" + std::to_string(i) + ".png");
-    };
-    renderStills(slidePng, (int)slides.size());
-
-    const std::string out = Options::ProjectPath + Options::ProjectName + ".pdf";
-    std::string cmd = quote(toolPath(Tool::Magick));
-    for (int i = 0; i < (int)slides.size(); i++)
-        cmd += " " + quote(slidePng(i).string());
-    cmd += " " + quote(out);
-    spdlog::info("generating PDF: {}", out);
-    if (runCommand(cmd) != 0)
-        spdlog::error("PDF generation failed, ImageMagick `convert` returned non-zero");
-    else
-        spdlog::info("PDF saved to {}", out);
-}
-
-// Replays each slide change by back dating state.from_action, the clock
-// renderSlide measures a transition by. Camera flights do not replay.
-void slope::Slideshow::exportTransitions() {
+void slope::Slideshow::beginChange(int i) {
     if (!initialized)
         initializeSlides();
-
-    const int samples = Options::ExportTransitionSamples;
-    const TimeTypeSec settle_time = 10;
-
-    // keyed by project, so exporting two decks does not overwrite one another
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / ("slope_transitions_" + Options::ProjectName);
-    std::filesystem::create_directories(dir);
-
-    auto backdate = [](TimeTypeSec s) {
-        return Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(s));
-    };
-
-    // the sample being drawn, read by the callback below
-    TimeTypeSec dt = 0;
-    TimeTypeSec step_dt = 0;
-    std::set<PrimitivePtr> appearing;
-
-    polyscope::state::userCallback = [&]() {
-        ImGuiWindowConfig();
-        ImGui::Begin("Slope", NULL, window_flags);
-
-        // the clock renderSlide reads, so t is exactly the sample time
-        state.from_action = backdate(dt);
-        // every arrival, since noteSlideArrival only knows the current slide
-        const TimeTypeSec now = TimeFrom(from_begin);
-        for (int k = 0; k <= (int)state.current; k++)
-            slide_times[k] = now - (k == (int)state.current ? dt : settle_time);
-
-        // one arriving on this very change enters at the midpoint, not before
-        for (auto& p : slides[state.current])
-            p.first->settleInnerTime(appearing.count(p.first)
-                                         ? std::max<TimeTypeSec>(0, dt - transitionTime)
-                                         : settle_time);
-
-        TimeObject T = getTimeObject();
-        // the wall clock delta is microseconds here, and nothing could integrate it
-        T.delta_time = step_dt;
-        T.slide_progress = transitionProgress(dt);
-        TimeObject ST = T;
-        ST.transition_parameter = T.slide_progress;
-        Snippet::setTime(ST);
-
-        updateBackground(T.slide_progress);
-        polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
-
-        auto& CS = slides[state.current];
-        renderSlide(dt, CS, T);
-
-        if (display_slide_number)
-            hud.drawSlideNumber(state.current);
-        ImGui::End();
-        Canvas::BeginRenderFov();
-    };
-
-    polyscope::ScreenshotOptions opts;
-    opts.includeUI = true;
-    opts.transparentBackground = false;
-
-    // zero padded on both axes, so a lexical sort is the order they play in
-    auto shot = [&](size_t i, int k) {
-        char name[64];
-        std::snprintf(name, sizeof(name), "slide_%03zu_step_%02d.png", i, k);
-        polyscope::screenshot((dir / name).string(), opts);
-    };
-
-    for (size_t i = 0; i < slides.size(); i++) {
-        spdlog::info("exporting transition into slide {} / {}", i + 1, slides.size());
-
-        // Same state as after a key press, with the previous slide up and the change not handled.
-        state.current = i;
-        state.locked = true;
-        state.done = false;
-        state.backward = false;
-        state.visited = (int)i; // inner times are set per sample below
-        slide_times.clear();    // rebuilt per sample, up to the current slide
-
-        // slide 0 comes from nothing, so all of it arrives, over one transitionTime
-        appearing.clear();
-        if (i > 0) {
-            auto& fresh = uniqueNext(transitions[i - 1]);
-            appearing.insert(fresh.begin(), fresh.end());
-        } else {
-            for (auto& p : slides[0])
-                appearing.insert(p.first);
-        }
-
-        const TimeTypeSec span = (i > 0 ? 2 : 1) * transitionTime;
-        step_dt = span / samples;
-        for (int k = 0; k < samples; k++) {
-            dt = k * step_dt;
-            shot(i, k);
-        }
-
-        // the settled still, guarded so it only acts if no sample crossed the swap
-        handleTransition();
-        state.settle();
-        slides[i].setCam(false);
-        dt = settle_time;
-        shot(i, samples);
+    // Same state as after a key press, with the previous slide up and the change not handled.
+    state.current = i;
+    state.locked = true;
+    state.done = false;
+    state.backward = false;
+    state.visited = i; // inner times are set per frame
+    slide_times.clear();
+    offline.settled = false;
+    // slide 0 comes from nothing, so all of it arrives, over one transitionTime
+    offline.appearing.clear();
+    if (i > 0) {
+        auto& fresh = uniqueNext(transitions[i - 1]);
+        offline.appearing.insert(fresh.begin(), fresh.end());
+    } else {
+        for (auto& p : slides[0])
+            offline.appearing.insert(p.first);
     }
-
-    polyscope::state::userCallback = nullptr;
-    spdlog::info("{} stills written to {}", slides.size() * (samples + 1), dir.string());
+    polyscope::state::userCallback = [this] { drawOffline(); };
 }
 
-// Each slide change is replayed as in exportTransitions, then the settled slide
-// is held for RecordDwell seconds with primitive clocks still advancing. Frames
-// are numbered globally so ffmpeg reads one sequence. Camera flights do not replay.
-void slope::Slideshow::recordVideo() {
-    if (!initialized)
-        initializeSlides();
-
-    const int fps = std::max(1, Options::RecordFPS);
-    const TimeTypeSec step_dt = 1.0 / fps;
-    const int dwell_frames = std::max(0, (int)(Options::RecordDwell * fps + 0.5));
-    const TimeTypeSec settle_time = 10;
-
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / ("slope_record_" + Options::ProjectName);
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-
-    auto backdate = [](TimeTypeSec s) {
-        return Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(s));
-    };
-
-    // the frame being drawn, read by the callback below
-    TimeTypeSec dt = 0;
-    std::set<PrimitivePtr> appearing;
-
-    polyscope::state::userCallback = [&]() {
-        ImGuiWindowConfig();
-        ImGui::Begin("Slope", NULL, window_flags);
-
-        state.from_action = backdate(dt);
-        const TimeTypeSec now = TimeFrom(from_begin);
-        for (int k = 0; k <= (int)state.current; k++)
-            slide_times[k] = now - (k == (int)state.current ? dt : settle_time);
-
-        for (auto& p : slides[state.current])
-            p.first->settleInnerTime(appearing.count(p.first)
-                                         ? std::max<TimeTypeSec>(0, dt - transitionTime)
-                                         : settle_time);
-
-        TimeObject T = getTimeObject();
-        T.delta_time = step_dt;
-        T.slide_progress = transitionProgress(dt);
-        TimeObject ST = T;
-        ST.transition_parameter = T.slide_progress;
-        Snippet::setTime(ST);
-
-        updateBackground(T.slide_progress);
-        polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
-
-        auto& CS = slides[state.current];
-        renderSlide(dt, CS, T);
-
-        if (display_slide_number)
-            hud.drawSlideNumber(state.current);
-        ImGui::End();
-        Canvas::BeginRenderFov();
-    };
-
-    polyscope::ScreenshotOptions opts;
-    opts.includeUI = true;
-    opts.transparentBackground = false;
-
-    size_t frame = 0;
-    auto shot = [&]() {
-        char name[32];
-        std::snprintf(name, sizeof(name), "frame_%06zu.png", frame++);
-        polyscope::screenshot((dir / name).string(), opts);
-    };
-
-    for (size_t i = 0; i < slides.size(); i++) {
-        spdlog::info("recording slide {} / {}", i + 1, slides.size());
-
-        state.current = i;
-        state.locked = true;
-        state.done = false;
-        state.backward = false;
-        state.visited = (int)i;
-        slide_times.clear();
-
-        appearing.clear();
-        if (i > 0) {
-            auto& fresh = uniqueNext(transitions[i - 1]);
-            appearing.insert(fresh.begin(), fresh.end());
-        } else {
-            for (auto& p : slides[0])
-                appearing.insert(p.first);
-        }
-
-        const TimeTypeSec span = (i > 0 ? 2 : 1) * transitionTime;
-        for (dt = 0; dt < span; dt += step_dt)
-            shot();
-
-        // guarded, so it only acts if no frame landed inside the swap window
+void slope::Slideshow::at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run) {
+    offline.dt = dt;
+    offline.step = step;
+    offline.clocks_run = clocks_run;
+    // renderSlide swaps the slides only while the change runs, so a time past it does it here
+    if (dt >= changeDuration(state.current))
         handleTransition();
-        state.settle();
-        slides[i].setCam(false);
+}
 
-        for (int f = 0; f < dwell_frames; f++) {
-            dt = span + f * step_dt;
-            shot();
-        }
-    }
+void slope::Slideshow::settleChange() {
+    // guarded, so it only acts if no frame landed inside the swap window
+    handleTransition();
+    state.settle();
+    slides[state.current].setCam(false);
+}
 
+void slope::Slideshow::endOffline() {
     polyscope::state::userCallback = nullptr;
-
-    const std::string out = Options::ProjectPath + Options::ProjectName + ".mp4";
-    const std::string cmd = quote(toolPath(Tool::FFmpeg)) + " -y -loglevel error -framerate " + std::to_string(fps) + " -i " + quote((dir / "frame_%06d.png").string()) + " -c:v libx264 -pix_fmt yuv420p -movflags +faststart" + " -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" " + quote(out);
-    spdlog::info("encoding {} frames to {}", frame, out);
-    if (runCommand(cmd) != 0)
-        spdlog::error("video encoding failed, ffmpeg returned non-zero");
-    else
-        spdlog::info("video saved to {}", out);
+    offline = Offline();
 }
 
 bool slope::Slideshow::recompose(const std::function<void(SlideManager&)>& composer,

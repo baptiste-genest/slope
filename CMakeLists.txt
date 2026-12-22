@@ -140,6 +140,7 @@ file(GLOB SRC_lib
      "src/slides/deck/items/*"
      "src/slides/ui/*"
      "src/slides/capture/*"
+     "src/slides/output/*"
      "src/slides/prompter/*"
      "src/slope.h"
      "src/extern/*"

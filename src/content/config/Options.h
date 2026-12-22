@@ -5,6 +5,7 @@
 #define TOSTRING(x) STRING(x)
 #include <set>
 #include <string>
+#include <vector>
 
 #include "libslope.h"
 
@@ -32,6 +33,11 @@ struct Options {
     static int RecordFPS;
     /// Seconds each settled slide is held, clocks still running, for --record
     static double RecordDwell;
+
+    /// Slide drawn by --shot into <cache>/shots, -1 otherwise
+    static int ShotSlide;
+    /// Seconds after the slide change drawn by --shot, side by side, or the settled slide when empty
+    static std::vector<double> ShotTimes;
 
     /// Program to turn into a web page before quitting (--export_web), empty otherwise
     static std::string WebExport;

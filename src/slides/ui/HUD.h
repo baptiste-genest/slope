@@ -18,6 +18,9 @@ class HUD {
     std::vector<bool> title_ends; // the next slide has another title
 
 public:
+    // Number the HUD shows on slide i, from 1, or 0 for none.
+    int number(size_t i) const { return i < slide_numbers.size() ? slide_numbers[i] + 1 : 0; }
+
     // Prepares the slide numbers for a deck of n_slides slides.
     // The slides from bonus_start on are not counted and show no number, -1 means none.
     void initialize(int n_slides, const std::function<std::string(int)>& get_title, int bonus_start = -1);

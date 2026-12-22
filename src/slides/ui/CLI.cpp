@@ -5,6 +5,7 @@
 #include "content/config/io.h"
 #include "spdlog/spdlog.h"
 #include <cassert>
+#include <stdexcept>
 #include <spdlog/spdlog.h>
 
 int slope::parseCLI(int argc, char** argv) {
@@ -48,6 +49,21 @@ int slope::parseCLI(int argc, char** argv) {
                 Options::RecordFPS = std::stoi(argv[++i]);
             } else if (arg == "--record_dwell" && i + 1 < argc) {
                 Options::RecordDwell = std::stod(argv[++i]);
+            } else if (arg == "--shot" && i + 1 < argc) {
+                // 7 for the settled slide, 7@0,0.5,1 for those instants after the slide change
+                Options::ExportMode = true;
+                const std::string spec = argv[++i];
+                const size_t at = spec.find('@');
+                Options::ShotSlide = std::stoi(spec.substr(0, at));
+                if (Options::ShotSlide < 0)
+                    throw std::invalid_argument("negative slide");
+                for (size_t from = at; from != std::string::npos;) {
+                    const size_t comma = spec.find(',', from + 1);
+                    Options::ShotTimes.push_back(std::stod(spec.substr(from + 1, comma - from - 1)));
+                    from = comma;
+                }
+                if (Options::ShotTimes.size() > 9)
+                    throw std::invalid_argument("too many instants");
             } else if (arg == "--export_web") {
                 Options::ExportMode = true;
                 Options::WebExport = path(argv[0]).stem().string();

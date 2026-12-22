@@ -74,6 +74,28 @@ public:
     // or generated data, and compose the slides again when they change.
     std::function<void()> onFrame;
 
+    // Drawing without a window, for the outputs of src/slides/output. A capture draws what was set last.
+    // Seconds after a slide change when a primitive is taken as settled.
+    static constexpr TimeTypeSec Settled = 10;
+    // Sets slides 0 to count - 1 settled in turn, each(i) capturing slide i.
+    void stills(int count, const std::function<void(int)>& each);
+    // Starts the change into slide i, the slide before being settled.
+    void beginChange(int i);
+    // Sets the time since the change, and the frame step that animations integrate.
+    void at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run = false);
+    // Ends the change, before a settled capture or the next change.
+    void settleChange();
+    // Text drawn in the corner of the next captures, empty for none.
+    void setLabel(const std::string& label) { offline.label = label; }
+    // Gives polyscope back its frame.
+    void endOffline();
+    int slideCount() const { return (int)slides.size(); }
+    std::string slideTitle(int i) const { return slides[i].getTitle(); }
+    // Number shown in the corner of slide i, from 1, or 0 for none.
+    int slideNumber(int i) const { return hud.number(i); }
+    // Seconds from the change into slide i until it is still.
+    TimeTypeSec changeDuration(int i) const { return (i > 0 ? 2 : 1) * transitionTime; }
+
     // Puts a new unused name on the clipboard. It is written as "at: <name>" when as_placement is true,
     // and as the bare name otherwise, which can also be used as an "id:".
     void copyLabelSuggestion(bool as_placement = false);
@@ -121,20 +143,17 @@ private:
     // Prepares the slides for playing.
     void initializeSlides();
 
-    // Draws the first slides, settled, each to its file.
-    void renderStills(const std::function<path(int)>& slidePng, int count);
-
-    // Exports one image per slide as a PDF.
-    void exportPDF();
-
-    // Builds the deck for the browser and packs the project folder with it.
-    void exportWeb();
-
-    // Exports images taken during every slide change, and not only at its ends.
-    void exportTransitions();
-
-    // Records a continuous sequence of frames of the whole deck and encodes it to <ProjectName>.mp4.
-    void recordVideo();
+    // What drawOffline draws.
+    struct Offline {
+        bool settled = true;
+        TimeTypeSec dt = 0, step = 1. / 30;
+        // the clocks of the primitives already there run with dt, instead of staying settled
+        bool clocks_run = false;
+        std::set<PrimitivePtr> appearing;
+        std::string label;
+    } offline;
+    // Draws one frame of the current slide for the outputs, called by polyscope during a capture.
+    void drawOffline();
 
     // Builds the slides.
     void loadSlides();
