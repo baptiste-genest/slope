@@ -46,7 +46,7 @@ def test_quantity_of_removed_structure(deck):
     field = slope.AddPolyscopeQuantity(mesh.pc.add_vertex_scalar_quantity("f", np.zeros(3)))
     name = mesh.getPolyscopeName()
 
-    # removed behind slope's back, while the field is on the slides
+    # removed without slope knowing, while the field is on the slides
     def remove(t):
         if slope.polyscope_bindings.has_surface_mesh(name):
             slope.polyscope_bindings.remove_surface_mesh(name, True)

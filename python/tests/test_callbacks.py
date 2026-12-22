@@ -37,6 +37,6 @@ def test_functions_with_or_without_time(deck):
     assert run.returncode == 0, run.log
     assert run.results["still"] == [1, 2, 3]
     assert run.results["timed"] == [4, 5, 6]
-    # turned off after its first failure, the deck going on
+    # turned off after its first failure, and the deck goes on
     assert run.results["failing_calls"] == 1
     assert "on purpose" in run.log

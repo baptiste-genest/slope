@@ -6,7 +6,7 @@ from conftest import needs_display
 
 pytestmark = [needs_display, pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc for memory")]
 
-# Each run of the script is a generation, whose updater takes the next step once the window is up.
+# Each run of the script is a generation. Its updater takes the next step once the window is open.
 SCRIPT = '''
 import gc, time
 from pathlib import Path
@@ -68,7 +68,7 @@ def step(t):
             (here / "helper.py").write_text("VALUE = (\\n")
         # still running here because the broken reload kept this generation
         elif once("repair", 2.0):
-            # through a file, the next generation having its own `results`
+            # through a file, because the next generation has its own `results`
             state = {"kept_after_error": True, "log_before_repair": json.loads(log_file.read_text())}
             (here / "state.json").write_text(json.dumps(state))
             (here / "helper.py").write_text("VALUE = 3\\n")
@@ -104,11 +104,11 @@ def test_reload(deck, tmp_path):
     rss = [g["rss"] for g in r["log"]]
     growth = (rss[-1] - rss[4]) / (len(rss) - 5)
     print("rss per generation", [round(x) for x in rss], "growth per reload", round(growth, 1))
-    # a kept generation leaves at least slope's copy of the vertices, polyscope freeing its own buffers
+    # polyscope frees its own buffers, so a kept generation leaves at least slope's copy of the vertices
     vertices_mb = 300_000 * 3 * 8 / 2**20
     assert growth < vertices_mb / 2, rss
 
-    # measured from generation 2, the first one runs before the window exists
+    # measured from generation 2, because the first one runs before the window exists
     gpu = [g["gpu"] for g in r["log"]]
     if gpu[4] is not None:
         gpu_growth = (gpu[-1] - gpu[4]) / (len(gpu) - 5)

@@ -60,7 +60,8 @@ def deck(tmp_path):
         (tmp_path / "script.py").write_text(PRELUDE + textwrap.dedent(script) + "\nfinish()\n")
         out = tmp_path / "results.json"
         env = dict(os.environ, SLOPE_TEST_OUT=str(out))
-        cmd = [sys.executable, "script.py"] + (args if args is not None else ["--export"] if export else [])
+        # a live deck runs in a hidden window, so the tests open nothing on screen
+        cmd = [sys.executable, "script.py", "--hidden_window"] + (args if args is not None else ["--export"] if export else [])
         # the log goes to a file, kept when the run hangs
         log = tmp_path / "log.txt"
         with open(log, "w") as f:
