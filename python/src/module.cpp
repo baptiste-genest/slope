@@ -818,6 +818,72 @@ NB_MODULE(_slope, m) {
                 ok = Snippet::invoke(f.call, in.data(), sizes.data(), int(args.size()), out, f.nout);
             }
             return ok ? toPython(out, f.nout) : toPython(f.fallback.v.data(), f.nout);
+        })
+        // numpy arrays are walked along their first axis, the other arguments stay fixed
+        .def("map", [](const PySnippetFn& f, nb::args args) {
+            struct Arg {
+                const double* data = nullptr;
+                int k = 1;
+                Components fixed;
+            };
+            std::vector<Arg> in_args;
+            std::vector<nb::object> keep;
+            size_t N = 0;
+            bool any_array = false;
+            nb::object ascontiguous = nb::module_::import_("numpy").attr("ascontiguousarray");
+            for (nb::handle a : args) {
+                Arg arg;
+                if (nb::ndarray_check(a)) {
+                    nb::object obj = ascontiguous(a, "dtype"_a = "float64");
+                    keep.push_back(obj);
+                    auto arr = nb::cast<nb::ndarray<const double, nb::c_contig, nb::device::cpu>>(obj);
+                    if (arr.ndim() < 1 || arr.ndim() > 2 || (arr.ndim() == 2 && (arr.shape(1) < 1 || arr.shape(1) > 3)))
+                        throw nb::value_error("map takes arrays of shape (N,), (N, 2) or (N, 3)");
+                    const size_t n = arr.shape(0);
+                    if (any_array && n != N)
+                        throw nb::value_error(("map got arrays of " + std::to_string(N) + " and " + std::to_string(n) + " rows").c_str());
+                    N = n;
+                    any_array = true;
+                    arg.data = arr.data();
+                    arg.k = arr.ndim() == 2 ? int(arr.shape(1)) : 1;
+                } else {
+                    arg.fixed = fromPython<Components>(a);
+                    if (arg.fixed.n > 3)
+                        throw nb::value_error("a snippet argument has 1, 2 or 3 numbers");
+                    arg.k = arg.fixed.n;
+                }
+                in_args.push_back(arg);
+            }
+            if (!any_array)
+                throw nb::value_error("map needs at least one numpy array, call the function itself otherwise");
+
+            std::vector<int> sizes;
+            for (const auto& a : in_args)
+                sizes.push_back(a.k);
+            sizes.push_back(0);
+            const int nout = f.nout;
+            double* out = new double[std::max<size_t>(N * nout, 1)];
+            {
+                nb::gil_scoped_release release;
+                std::vector<scalar> in;
+                scalar r[4];
+                for (size_t row = 0; row < N; ++row) {
+                    in.clear();
+                    for (const auto& a : in_args) {
+                        if (a.data)
+                            in.insert(in.end(), a.data + row * a.k, a.data + (row + 1) * a.k);
+                        else
+                            in.insert(in.end(), a.fixed.v.begin(), a.fixed.v.begin() + a.k);
+                    }
+                    const bool ok = Snippet::invoke(f.call, in.data(), sizes.data(), int(in_args.size()), r, nout);
+                    for (int c = 0; c < nout; ++c)
+                        out[row * nout + c] = ok ? r[c] : f.fallback.v[c];
+                }
+            }
+            nb::capsule owner(out, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+            if (nout == 1)
+                return nb::cast(nb::ndarray<nb::numpy, double, nb::ndim<1>>(out, {N}, owner));
+            return nb::cast(nb::ndarray<nb::numpy, double, nb::ndim<2>>(out, {N, size_t(nout)}, owner));
         });
 
     nb::class_<Snippet>(m, "Snippet")
