@@ -28,6 +28,35 @@ The goal is to allow researchers, teachers and geometry lovers to easily illustr
 - Possible forced breaks to control the pace of the presentation and talk rehearsal mode
 - 3D world to screen tracking
 
+### Python
+
+```
+pip install slope-slides
+```
+
+The deck is the same YAML file, and a Python script registers its objects. Saving the script reloads it while the talk runs, with nothing to compile.
+
+```python
+import numpy as np
+import slope
+
+deck = slope.DeckLoader()
+deck.init("my_talk", "deck.yaml")
+
+bunny = slope.Mesh.Add("bunny.obj")
+V = bunny.getVertices()
+
+def animate(t):
+    a = t.duringKeyframe("flatten")
+    bunny.updateMesh(V * [1, 1 - 0.8 * a, 1])
+
+bunny.updater = animate
+deck.registerObject("bunny", bunny)
+deck.run()
+```
+
+Run it with `python talk.py`. LaTeX, ImageMagick, Ghostscript and ffmpeg are needed as for C++, see below. More in the [Python page](https://slopedoc.github.io/deck/python/) and in the `*_python` [examples](https://github.com/baptiste-genest/SlopeExamples).
+
 ### Presentations with *Slope*:
 
 Here is a link to a youtube playlist containing presentations with Slope : [link](https://youtube.com/playlist?list=PLmC_RrzoO5-dHpV4h-ZX7077p0G-bjQWw&si=YfHUrDVlMtzPaDGn). Please let me know if you want to add your presentation to the list!

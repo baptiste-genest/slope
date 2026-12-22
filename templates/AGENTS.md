@@ -78,4 +78,5 @@ When the author asks for a draft of the whole talk, composition included, first 
 - Write your code in a module that the script imports, such as `animations.py`. Saving it reloads the author's window, and the previous version keeps running if the new one raises an error.
 - Wrap slow computations in `slope.cached(name, function, *args)`, so a reload does not run them again.
 - Code that runs every frame, such as an updater, works on whole numpy arrays, never in a Python loop over vertices. `np.add.at` and batched `np.linalg` calls on many 3x3 matrices are slow too. A sparse matrix product, or formulas written on the entries, are much faster. A Lua function needed at every vertex goes through `slope.Snippet.fn(name).map(array)`, which loops in C++. When that is not enough, use a compiled library or Numba.
+- A quantity wrapped with `slope.AddPolyscopeQuantity` changes every frame through its `update(values)`. Adding it again each frame is slower.
 - `python talk.py --shot 7` works as above.
