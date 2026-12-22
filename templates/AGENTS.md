@@ -19,7 +19,7 @@ The author composes the slides in `deck.yaml` while a slope window shows them li
 
 Never write a position as numbers, neither in the deck nor in the code. A label can be dragged in the window and saved. A number can only be edited and rebuilt.
 
-- 2D items go `at: <label>`. Their position is in `views/<label>.pos`, as `x y scale angle alpha` with x and y fractions of the screen from its top left corner. Reuse a few labels across slides rather than one per item.
+- 2D items go `at: <label>`. Their position is in `views/<label>.pos`, as `x y scale angle alpha` with x and y fractions of the screen from its top left corner. Give each item its own label, so that moving one never moves another. Share a label only when the author asks for it.
 - 3D objects are registered placed by a label of the same name, `deck.registerObject("spot", mesh->at("spot"))`, or inside a group, `group << mesh->at("spot") << quantity`. The author moves them with the gizmo, which saves `views/<label>.transform`.
 - A group of objects that only the deck combines is defined in the deck, under a name of its own, with its motion taken from snippets (`transform: {pos: scan_pos, angle: scan_angle}`).
 - Encourage the author to compose in the window itself. E opens the editor on the current slide's deck, and saving reloads it. In that editor Ctrl+N types a free label at the cursor, and outside it N copies one. Short arbitrary names such as `gagur` come from there. Keep them.
