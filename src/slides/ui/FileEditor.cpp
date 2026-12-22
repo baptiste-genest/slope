@@ -685,7 +685,7 @@ void FileEditor::draw(WindowManager& wm) {
         }
     }
 
-    // asked once, so declining to leave an unsaved file is not asked again every frame
+    // asked once, so a refusal to leave an unsaved file is not asked again every frame
     if (auto& req = requestedLine()) {
         // A file saved elsewhere, by an agent for instance, must not take the open one away.
         const bool saved_here = lastSave() && *lastSave() <= req->when &&

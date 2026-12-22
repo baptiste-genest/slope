@@ -16,12 +16,12 @@ void slope::output::web(Slideshow& show) {
     const path work = path(Options::BuildPath) / "web_export" / Options::WebExport;
     std::filesystem::remove_all(work);
     std::filesystem::create_directories(work);
-    // every slide is drawn, a plot only makes the text of its legend then
+    // every slide is drawn, because a plot makes the text of its legend only at that time
     show.stills(show.slideCount(), [&](int i) { capture(i ? path() : work / "poster.png"); });
     refuseOutsideFiles(); // those opened while drawing
     Latex::CopyImagesTo(work / "latex");
 
-    // generic, a path ending with "\\" would escape the quote after it on Windows
+    // generic, because on Windows a path ending with "\\" would escape the next quote
     const std::pair<const char*, std::string> args[] = {
         {"WORK", work.generic_string()}, {"TARGET", Options::WebExport}, {"TITLE", Options::ProjectName},
         {"PROJECT", std::filesystem::absolute(Options::ProjectPath).generic_string()}, {"BUILD", Options::BuildPath},

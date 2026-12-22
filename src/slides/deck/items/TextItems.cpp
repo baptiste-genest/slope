@@ -1,4 +1,5 @@
 #include "slides/deck/items/DeckItem.h"
+#include "slides/deck/items/JsonRead.h"
 #include <filesystem>
 #include "content/config/Options.h"
 #include "content/screen_primitives/text/LateX.h"
@@ -26,9 +27,20 @@ static std::string titleLabel(const std::string& txt) {
     return slug.empty() ? "title" : "title_" + slug;
 }
 
+// a tinted text is rendered in white, so the key says if it has a color, not which color
+static std::string tintKey(const json& item) {
+    return item.contains("color") ? ":tinted" : "";
+}
+
 // scale and width shape the compiled latex, so both belong in the cache key
 static std::string latexKey(const char* type, const json& item) {
-    return std::string(type) + ":" + item[type].get<std::string>() + ":" + std::to_string(item.value("scale", Options::DefaultLatexScale)) + ":" + std::to_string(item.value("width", -1));
+    return std::string(type) + ":" + item[type].get<std::string>() + ":" + std::to_string(item.value("scale", Options::DefaultLatexScale)) + ":" + std::to_string(item.value("width", -1)) + tintKey(item);
+}
+
+// the name of a color param follows the param live, and gives black until it is tuned
+static void configureTint(const PrimitivePtr& p, const json& i, const std::string&) {
+    if (i.contains("color"))
+        std::static_pointer_cast<Latex>(p)->setColor(readColor(i["color"], glm::vec4(0.f, 0.f, 0.f, 1.f)));
 }
 
 // the file and the slice make the listing, everything else is restyling
@@ -142,14 +154,14 @@ std::vector<ItemSpec> textItemSpecs() {
     specs.push_back({
         "title",
         ItemSpec::Kind::Screen,
-        {"scale"},
+        {"scale", "color"},
         [titleScale](const json& i) {
-            return "title:" + i["title"].get<std::string>() + ":" + std::to_string(titleScale(i));
+            return "title:" + i["title"].get<std::string>() + ":" + std::to_string(titleScale(i)) + tintKey(i);
         },
         [titleScale](const json& i) -> PrimitivePtr {
             return Title(i["title"].get<std::string>(), true, titleScale(i));
         },
-        nullptr,
+        configureTint,
         [](const json& i) { return titleLabel(i["title"].get<std::string>()); },
     });
 
@@ -167,28 +179,28 @@ std::vector<ItemSpec> textItemSpecs() {
     specs.push_back({
         "latex",
         ItemSpec::Kind::Screen,
-        {"scale", "width"},
+        {"scale", "width", "color"},
         [](const json& i) { return latexKey("latex", i); },
         [](const json& i) -> PrimitivePtr {
             return Latex::Add(i["latex"].get<std::string>(),
                               i.value("scale", Options::DefaultLatexScale),
                               i.value("width", -1));
         },
-        nullptr,
+        configureTint,
         [](const json&) { return std::string(); },
     });
 
     specs.push_back({
         "formula",
         ItemSpec::Kind::Screen,
-        {"scale", "width"},
+        {"scale", "width", "color"},
         [](const json& i) { return latexKey("formula", i); },
         [](const json& i) -> PrimitivePtr {
             return Formula::Add(i["formula"].get<std::string>(),
                                 i.value("scale", Options::DefaultLatexScale),
                                 i.value("width", -1));
         },
-        nullptr,
+        configureTint,
         [](const json&) { return std::string(); },
     });
 

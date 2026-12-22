@@ -10,13 +10,13 @@ requires-python = ">=3.10"
 dependencies = ["numpy"]
 
 [tool.scikit-build]
-# kept between installs, a fresh dir rebuilds polyscope and friends
+# kept between installs, because a new dir builds polyscope and the other dependencies again
 build-dir = "build/python"
 cmake.build-type = "Release"
 build.targets = ["_slope", "_slope_stub"]
 install.components = ["python"]
 wheel.packages = ["python/slope"]
-# one wheel for every Python from 3.12, older ones get their own
+# one wheel for Python 3.12 and later, and one wheel for each older version
 wheel.py-api = "cp312"
 
 [tool.scikit-build.cmake.define]
@@ -32,9 +32,9 @@ test-requires = ["pytest"]
 test-command = "pytest {project}/python/tests -q -p no:cacheprovider --headless"
 
 [tool.cibuildwheel.environment]
-# one build dir per Python, a shared one would keep the first Python in its cache
+# one build dir per Python, because a shared dir keeps the first Python in its cache
 SKBUILD_BUILD_DIR = "build/{wheel_tag}"
-# more jobs exhaust a runner's memory on polyscope and Eigen
+# with more jobs, polyscope and Eigen use all the memory of a runner
 CMAKE_BUILD_PARALLEL_LEVEL = "2"
 
 [tool.cibuildwheel.linux]
@@ -44,6 +44,6 @@ manylinux-aarch64-image = "manylinux_2_28"
 before-all = "dnf install -y libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel libXext-devel mesa-libGL-devel mesa-libEGL-devel"
 
 [tool.cibuildwheel.macos]
-# arm64 Macs start at 11.0, and std::filesystem needs 10.15 anyway
+# std::filesystem needs 10.15, and arm64 Macs start at 11.0
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0", SKBUILD_BUILD_DIR = "build/{wheel_tag}", CMAKE_BUILD_PARALLEL_LEVEL = "2" }
 archs = ["arm64", "x86_64"]

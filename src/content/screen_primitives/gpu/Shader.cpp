@@ -974,7 +974,7 @@ void Shader::releaseGL() {
             if (T.fbo)
                 g.DeleteFramebuffers(1, &T.fbo);
         }
-        // a buffer shared with another shader stays theirs
+        // a buffer shared with another shader is not freed here
         for (auto& [binding, b] : ssbos)
             if (b && b.use_count() == 1 && b->id)
                 g.DeleteBuffers(1, &b->id);

@@ -43,7 +43,7 @@ Spec spec(Tool t) {
                 "pdflatex was not found, so formulas cannot be drawn. Install TeX Live (MiKTeX on Windows) or set SLOPE_PDFLATEX to its path."};
     case Tool::Magick:
 #ifdef _WIN32
-        // System32 ships an unrelated convert.exe
+        // System32 has an unrelated convert.exe
         return {"SLOPE_MAGICK", &Options::PathToCONVERT, {"magick"},
 #else
         return {"SLOPE_MAGICK", &Options::PathToCONVERT, {"magick", "convert"},

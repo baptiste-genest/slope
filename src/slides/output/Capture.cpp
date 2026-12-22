@@ -44,7 +44,7 @@ std::string slope::output::jsonString(const std::string& s) {
 }
 
 std::string slope::output::slidesAndErrorsJson(const Slideshow& show) {
-    // number is what the slide shows in its corner, so what the author calls it
+    // number is the one shown in the corner of the slide, so the author uses it
     std::string json = ",\n  \"slides\": [";
     for (int i = 0; i < show.slideCount(); i++)
         json += std::string(i ? "," : "") + "\n    {\"number\": " + std::to_string(show.slideNumber(i)) + ", \"title\": " + jsonString(show.slideTitle(i)) + "}";

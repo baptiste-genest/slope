@@ -9,7 +9,7 @@ CPMAddPackage(
   DOWNLOAD_ONLY YES
 )
 
-# their module entry becomes a function, so slope and them share one polyscope
+# their module entry becomes a function, so slope and these bindings share one polyscope
 set(_psb_core ${CMAKE_CURRENT_BINARY_DIR}/polyscope_bindings/core.cpp)
 file(READ ${polyscope_py_SOURCE_DIR}/src/cpp/core.cpp _core)
 string(REPLACE "NB_MODULE(polyscope_bindings, m) {" "void slope_bind_polyscope(nb::module_& m) {" _core "${_core}")

@@ -37,6 +37,8 @@ int slope::parseCLI(int argc, char** argv) {
                 data_path = argv[++i];
             } else if (arg == "--seed" && i + 1 < argc) {
                 seed = std::stoi(argv[++i]);
+            } else if (arg == "--hidden_window") {
+                Options::HiddenWindow = true;
             } else if (arg == "--export") {
                 Options::ExportMode = true;
             } else if (arg == "--export_transitions" && i + 1 < argc) {

@@ -199,7 +199,7 @@ std::shared_ptr<PyCallable> keep(nb::callable f, std::string label = "") {
 
 // Opens the editor at the line of a failed callback.
 void showCallbackError(const std::exception& e);
-// When a failed callback runs again.
+// Says when a failed callback runs again.
 const char* untilWhen();
 
 Updater wrapUpdater(nb::callable f, PrimitiveID owner) {
@@ -280,7 +280,7 @@ nb::object toPython(const scalar* v, int n) {
     return nb::tuple(l);
 }
 
-// required positional parameters, which pick the C++ overload a lambda would have picked
+// the number of required positional parameters, which picks the C++ overload as for a lambda
 size_t arity(nb::handle f) {
     try {
         nb::object inspect = nb::module_::import_("inspect");
@@ -315,7 +315,7 @@ struct Placed {
     PrimitiveInSlide pis;
 };
 
-// Any polyscope quantity, whose Python object of the exact type is rebuilt on demand.
+// Any polyscope quantity. Its Python object, of the exact type, is made again when needed.
 using AnyQuantity = PolyscopeQuantity<polyscope::Quantity>;
 using VertexVectors = PolyscopeQuantity<polyscope::SurfaceVertexVectorQuantity>;
 std::map<PrimitiveID, std::function<nb::object()>> quantity_objects;
@@ -329,7 +329,7 @@ bool wrapQuantity(nb::handle h, PrimitivePtr& out) {
         out = AddPolyscopeQuantity(q);
     } else {
         auto p = AddPolyscopeQuantity(static_cast<polyscope::Quantity*>(q));
-        // the quantity of that name now, polyscope having maybe replaced it
+        // the quantity of that name now, because polyscope may have replaced it
         quantity_objects[p->pid] = [w = std::weak_ptr(p)]() -> nb::object {
             auto p = w.lock();
             T* now = p ? dynamic_cast<T*>(p->refresh()) : nullptr;
@@ -405,7 +405,7 @@ const std::type_info& defaultUpdaterType() {
     return t;
 }
 
-// kept alive for the whole run because slope may hold on to argv
+// kept for the whole run, because slope may keep argv
 std::vector<std::string> argv_storage;
 std::vector<char*> argv_pointers;
 
@@ -601,7 +601,7 @@ NB_MODULE(_slope, m) {
     m.doc() = "3D slides on top of your scientific code";
 
     nb::object sys_modules = nb::module_::import_("sys").attr("modules");
-    // their bindings loaded first would register the same types again, which aborts
+    // if their bindings load first, they register the same types again, and the process aborts
     if (nb::cast<bool>(sys_modules.attr("__contains__")("polyscope_bindings")))
         throw nb::import_error("import slope before polyscope, which then uses the polyscope inside slope");
     auto psb = m.def_submodule("polyscope_bindings", "polyscope bindings sharing slope's polyscope");
@@ -934,7 +934,7 @@ NB_MODULE(_slope, m) {
     m.def("ScreenToWorld", [](const V2& x) { return toArray1(ScreenToWorld(vec2(x[0], x[1]))); }, "x"_a);
 
     nb::class_<Point, PolyscopePrimitive>(m, "Point")
-        // phi() or phi(t), t.inner_time being the time of the C++ scalar form
+        // phi() or phi(t), where t.inner_time is the time of the C++ scalar form
         .def_static("Add", [](nb::callable phi, scalar rad) {
             auto c = keep(std::move(phi));
             auto p = Point::Add(DynamicParam(wrapTimed<vec>(c, vec::Zero())), rad);

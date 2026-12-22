@@ -5,7 +5,7 @@ import pickle
 
 from ._slope import Options
 
-# survives hot reloads, which run the script again in the same process
+# kept across hot reloads, which run the script again in the same process
 _memory = {}
 
 

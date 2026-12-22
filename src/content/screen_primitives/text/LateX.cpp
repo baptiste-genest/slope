@@ -229,6 +229,33 @@ void slope::Latex::requestTexels(double k) {
     deferred_texels = deferred_texels > 0 ? deferred_texels * k : k;
 }
 
+void slope::Latex::setColor(const Color& c) {
+    color = c;
+    if (tintable)
+        return;
+    tintable = true;
+    full_content = WriteTexFile(tex_source, isFormula, width, true);
+    path filename = GetLatexPath(full_content);
+    if (io::file_exists(filename) && !Options::ignore_cache) {
+        try {
+            loadTexture(filename);
+            baseline = ReadBaseline(filename);
+            return;
+        } catch (const std::exception& e) {
+            spdlog::error("[latex] {}", e.what());
+        }
+    }
+    // the untinted texture has the same size, and stays shown until the batch runs
+    if (std::any_of(pending.begin(), pending.end(), [this](const LatexPtr& l) { return l.get() == this; }))
+        return;
+    for (const auto& p : Primitive::primitives)
+        if (p.get() == this) {
+            pending.push_back(std::static_pointer_cast<Latex>(p));
+            return;
+        }
+    ensureRendered();
+}
+
 void slope::Latex::ensureRendered() {
     auto tex_content = WriteTexFile(tex_source, isFormula, width, tintable);
     if (full_content == tex_content && data.width != -1)

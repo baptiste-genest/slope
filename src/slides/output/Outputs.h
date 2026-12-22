@@ -7,7 +7,7 @@
 namespace slope {
 class Slideshow;
 
-// What a deck becomes when slope runs with an export option, one file each.
+// The outputs of a deck, made by the export options, one file each.
 namespace output {
 
 // One PDF page per settled slide (--export).
@@ -32,7 +32,7 @@ void capture(const std::filesystem::path& png);
 std::vector<unsigned char> captureToBuffer();
 std::string quote(const std::string& s);
 std::string jsonString(const std::string& s);
-// "slides" and "errors", the entries status.json and live.json share.
+// The "slides" and "errors" entries, shared by status.json and live.json.
 std::string slidesAndErrorsJson(const Slideshow& show);
 
 } // namespace output

@@ -44,7 +44,7 @@ int main()
     const fs::path root = fs::temp_directory_path() / "slope_tools_test";
     fs::remove_all(root);
 
-    // the variable wins
+    // the variable comes first
     setenv("SLOPE_PDFLATEX", "/somewhere/pdflatex", 1);
     CHECK(toolPath(Tool::PdfLatex) == "/somewhere/pdflatex");
 

@@ -2,11 +2,11 @@
 #include "slides/core/Slideshow.h"
 #include <cstdio>
 
-// Replays each slide change by back dating the clock renderSlide measures a transition by.
+// Replays each slide change. The clock that renderSlide uses for a transition is set back in time.
 // Camera flights do not replay.
 void slope::output::transitions(Slideshow& show) {
     const int samples = Options::ExportTransitionSamples;
-    // keyed by project, so exporting two decks does not overwrite one another
+    // one folder per project, so two exported decks do not overwrite each other
     const std::filesystem::path dir =
         std::filesystem::temp_directory_path() / ("slope_transitions_" + Options::ProjectName);
     std::filesystem::create_directories(dir);

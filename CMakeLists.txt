@@ -51,7 +51,7 @@ include(treesitter)
 ## External tools configuration
 if (NOT EMSCRIPTEN) # none of them runs in a browser
 find_package(OpenGL REQUIRED)
-# only tried first, since ExternalTools.cpp looks for these programs again at run time
+# tried first, because ExternalTools.cpp looks for these programs again at run time
 find_package(LATEX COMPONENTS PDFLATEX)
 # System32 ships an unrelated convert.exe
 if (WIN32)

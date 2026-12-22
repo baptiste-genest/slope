@@ -75,9 +75,9 @@ public:
     std::function<void()> onFrame;
 
     // Drawing without a window, for the outputs of src/slides/output. A capture draws what was set last.
-    // Seconds after a slide change when a primitive is taken as settled.
+    // Seconds after a slide change when a primitive counts as settled.
     static constexpr TimeTypeSec Settled = 10;
-    // Sets slides 0 to count - 1 settled in turn, each(i) capturing slide i.
+    // Sets slides 0 to count - 1 settled, one after the other, and calls each(i) to capture slide i.
     void stills(int count, const std::function<void(int)>& each);
     // Starts the change into slide i, the slide before being settled.
     void beginChange(int i);

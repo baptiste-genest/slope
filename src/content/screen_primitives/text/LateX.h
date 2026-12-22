@@ -216,12 +216,8 @@ struct Latex : public TextualPrimitive {
         return data.height * 0.5 - baseline;
     }
 
-    // Sets a color and turns tintable on.
-    void setColor(const Color& c) {
-        color = c;
-        tintable = true;
-        ensureRendered();
-    }
+    // Sets a color and turns tintable on. The white render joins the next batch of compiles.
+    void setColor(const Color& c);
 
     // Replaces the source with a json entry, as described in LatexLoader.
     void updateContent(json content);

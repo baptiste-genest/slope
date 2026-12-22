@@ -400,7 +400,18 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
     polyscope::view::windowWidth = (int)Options::ScreenResolutionWidth;
     polyscope::view::windowHeight = (int)Options::ScreenResolutionHeight;
 
-    polyscope::init();
+    // a window manager such as i3 shows every window, even a hidden one or one off screen, so no window is made
+    if (Options::HiddenWindow) {
+        polyscope::options::allowHeadlessBackends = true;
+        polyscope::options::usePrefsFile = false;
+        try {
+            polyscope::init("openGL3_egl");
+        } catch (const std::exception& e) {
+            spdlog::warn("--hidden_window needs EGL, using a window instead : {}", e.what());
+            polyscope::init();
+        }
+    } else
+        polyscope::init();
     polyscope::options::buildGui = false;
     polyscope::options::autocenterStructures = false;
     polyscope::options::autoscaleStructures = false;
@@ -534,7 +545,7 @@ void slope::Slideshow::initializeSlides() {
     slides[state.current].setCam();
 }
 
-// One frame without a window: the current slide settled, or offline.dt seconds after its change.
+// Draws one frame without a window. It shows the current slide settled, or offline.dt seconds after its change.
 void slope::Slideshow::drawOffline() {
     ImGuiWindowConfig();
     ImGui::Begin("Slope", NULL, window_flags);
@@ -649,7 +660,7 @@ void slope::Slideshow::at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run) {
 }
 
 void slope::Slideshow::settleChange() {
-    // guarded, so it only acts if no frame landed inside the swap window
+    // guarded, so it acts only when no frame was drawn during the swap window
     handleTransition();
     state.settle();
     slides[state.current].setCam(false);
