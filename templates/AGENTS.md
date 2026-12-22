@@ -55,7 +55,9 @@ Encourage the author to choose a palette and a style at the start of the talk, b
 
 - `slope_cache/live.json` says which slide the author's window shows (`slide`, `number`, `title`) and lists the reload errors. When the author says "this slide", it is that one. The file exists only while the window is open, and `pid` is its process.
 - `<program> --project_path <project> --shot 7` draws slide 7 without a window into `slope_cache/shots/slide_7.png`, and writes `status.json` next to it with the errors and the title and number of every slide.
+- `--shot 1,3,5`, `--shot 2-6` or `--shot all` draws each of these slides into its own image, and puts them side by side in `sheet.png`. `status.json` then lists them in `shots`.
 - `--shot 7@0,0.5,1,2` draws slide 7 at these seconds after the slide change, side by side, to check an animation. The slide is still after `settled_after` seconds.
+- `--shot_dir <folder>` writes the images and `status.json` in this folder, so two tries do not replace each other.
 - `--shot` counts slides from 0, one per step. `number` is the one shown in the corner of the slide, the one the author uses. Both files list them side by side.
 - Read the errors first, then look at the image, after every change.
 - `slope_cache` is next to the program in C++, and next to the script in Python.
