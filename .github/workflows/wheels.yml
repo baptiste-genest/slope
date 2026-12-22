@@ -11,6 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        # one job per Python, so the three builds of slope run side by side
+        python: [cp310, cp311, cp312]
 
     steps:
       - uses: actions/checkout@v4
@@ -18,11 +20,13 @@ jobs:
           fetch-depth: 0 # the version comes from the last tag
 
       - uses: pypa/cibuildwheel@v4.4
-        # the settings are in pyproject.toml
+        # the other settings are in pyproject.toml
+        env:
+          CIBW_BUILD: ${{ matrix.python }}-*
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wheels-${{ matrix.os }}
+          name: wheels-${{ matrix.os }}-${{ matrix.python }}
           path: wheelhouse/*.whl
 
   sdist:
