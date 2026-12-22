@@ -1407,7 +1407,10 @@ bool Snippet::invoke(const CallPtr& c, const scalar* in, const int* sizes,
         Section* s = sectionOf(c->name);
         if (!s || !evaluateSection(s) || s->call_ref == LUA_NOREF) {
             c->failed_frame = frame_counter;
-            if (!s)
+            if (!s && (files.empty() || !time_published))
+                reportCall(*c, "no section called '" + c->name + "' yet. The snippets are read once the deck "
+                               "runs, so call it from an updater");
+            else if (!s)
                 reportCall(*c, "no section called '" + c->name + "'");
             else if (!s->failed)
                 reportCall(*c, "section '" + c->name + "' returns a value but is called as a "
