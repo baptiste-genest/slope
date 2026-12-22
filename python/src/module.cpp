@@ -1,5 +1,6 @@
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -387,6 +388,35 @@ void setTexels(Shader& s, const std::string& name, const Texels& data, int w, in
     if (size_t(w) * h * comps != data.size())
         throw nb::value_error(("the texture needs " + std::to_string(w * h * comps) + " floats, got " + std::to_string(data.size())).c_str());
     s.setTexture(name, data.data(), w, h, comps, f, wrap);
+}
+
+template <class T>
+bool writeBuffer(polyscope::Quantity* q, const char* name, int k, const nb::ndarray<const float, nb::c_contig, nb::device::cpu>& a) {
+    if (!q->hasManagedBuffer<T>(name))
+        return false;
+    auto& b = q->getManagedBuffer<T>(name);
+    const int got = a.ndim() == 1 ? 1 : int(a.shape(1));
+    if (a.ndim() > 2 || got != k || a.shape(0) != b.size()) {
+        std::string want = std::to_string(b.size()) + (k == 1 ? "" : ", " + std::to_string(k));
+        throw nb::value_error(("this quantity takes an array of shape (" + want + ")").c_str());
+    }
+    b.ensureHostBufferAllocated();
+    std::memcpy(b.data.data(), a.data(), sizeof(float) * k * b.size());
+    b.markHostBufferUpdated();
+    return true;
+}
+
+// Replaces the values, vectors, colors or coordinates of a quantity in place.
+void updateQuantity(polyscope::Quantity* q, nb::handle values) {
+    if (!q)
+        throw nb::value_error("this quantity, or its structure, was removed from polyscope");
+    nb::object obj = nb::module_::import_("numpy").attr("ascontiguousarray")(values, "dtype"_a = "float32");
+    auto a = nb::cast<nb::ndarray<const float, nb::c_contig, nb::device::cpu>>(obj);
+    if (writeBuffer<float>(q, "values", 1, a) || writeBuffer<glm::vec3>(q, "values", 3, a) ||
+        writeBuffer<glm::vec3>(q, "colors", 3, a) || writeBuffer<glm::vec4>(q, "colors", 4, a) ||
+        writeBuffer<glm::vec2>(q, "coords", 2, a))
+        return;
+    throw nb::type_error("update does not know this kind of quantity, its q attribute does");
 }
 
 Vec toEigen(const nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>& a) {
@@ -968,9 +998,11 @@ NB_MODULE(_slope, m) {
         .def("getPolyscopeName", &PolyscopePrimitive::getPolyscopeName);
 
     nb::class_<AnyQuantity, Primitive>(m, "PolyscopeQuantity")
-        .def_prop_ro("q", [](AnyQuantity& p) { return quantity_objects.at(p.pid)(); });
+        .def_prop_ro("q", [](AnyQuantity& p) { return quantity_objects.at(p.pid)(); })
+        .def("update", [](AnyQuantity& p, nb::handle v) { updateQuantity(p.refresh(), v); }, "values"_a);
     nb::class_<VertexVectors, Primitive>(m, "PolyscopeVectorQuantity")
-        .def_prop_ro("q", [](VertexVectors& p) { return p.refresh(); }, nb::rv_policy::reference);
+        .def_prop_ro("q", [](VertexVectors& p) { return p.refresh(); }, nb::rv_policy::reference)
+        .def("update", [](VertexVectors& p, nb::handle v) { updateQuantity(p.refresh(), v); }, "values"_a);
     nb::class_<Point::VectorQuantity, Primitive>(m, "PointVector")
         .def_prop_ro("q", [](Point::VectorQuantity& p) { return p.refresh(); }, nb::rv_policy::reference);
 
