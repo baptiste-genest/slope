@@ -21,6 +21,8 @@ using RelativePlacer = std::function<vec2(vec2)>;
 struct StateInSlide {
     // Opacity between 0 and 1.
     scalar alpha = 1;
+    // Opacity of the shadow of a scene primitive, multiplied by alpha. 0 for no shadow.
+    scalar shadow = 1;
     // Moves the position of the anchor.
     RelativePlacer placer = [](const vec2& p) {
         return p;

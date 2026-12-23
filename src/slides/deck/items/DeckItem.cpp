@@ -69,6 +69,7 @@ const KeyDoc& deckConfigKeys() {
         {"top", "[x, y] of the TOP label, 0 to 1"},
         {"center", "[x, y] of the CENTER label"},
         {"bottom", "[x, y] of the BOTTOM label"},
+        {"sun", "name of the sun used by every slide, or {name, darkness, softness, floor, floor_up}. Edit it in the Tuner, group sun"},
     };
     return k;
 }
@@ -82,6 +83,7 @@ const KeyDoc& sceneKeys() {
         {"  angle", "a number, or name, in degrees"},
         {"color", "[r, g, b], \"#rrggbb\", or name"},
         {"normalize", "scale and reduce mesh or cloud"},
+        {"no_shadow", "the object casts no shadow. Written without a value"},
     };
     return k;
 }
@@ -117,6 +119,7 @@ std::string itemValueHint(const std::string& type) {
         {"box", "[items]"},
         {"stack", "[items]"},
         {"camera", "camera view name"},
+        {"sun", "light that casts shadows. Takes a name to edit in the Tuner, a snippet, [x, y, z] or none. The next frames keep it, unless you write only_here under it"},
         {"pause", "seconds"},
     };
     auto it = hints.find(type);

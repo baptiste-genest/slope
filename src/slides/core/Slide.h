@@ -4,6 +4,7 @@
 #include "content/core/primitive.h"
 #include "content/screen_primitives/ScreenPrimitive.h"
 #include "content/polyscope_primitives/CameraView.h"
+#include "content/polyscope_primitives/Sun.h"
 #include "content/authoring/color_tools.h"
 #include <optional>
 
@@ -46,6 +47,10 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     CameraViewPtr camera = nullptr;
     // When unset, the "background" parameter of the deck is used, see Slideshow.
     std::optional<Color> background;
+    // Sun of this slide, if any. The next frame starts with kept_sun.
+    std::optional<Sun> sun, kept_sun;
+    // Current settings of the shadows.
+    Shadows::Values shadows() const { return sun ? sun->cast() : Shadows::Values(); }
 
     // The screen primitives of the slide with their state.
     std::map<ScreenPrimitivePtr, StateInSlide> getScreenPrimitives() const;

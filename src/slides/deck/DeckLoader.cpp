@@ -17,6 +17,7 @@
 #include "content/polyscope_primitives/CameraView.h"
 #include "spdlog/spdlog.h"
 #include "yaml-cpp/yaml.h"
+#include <regex>
 #include <spdlog/spdlog.h>
 
 namespace slope {
@@ -257,11 +258,21 @@ bool DeckLoader::watchedFilesReloaded() {
     return rebuild;
 }
 
+// Reads a deck file. It adds ": true" after a flag, because yaml needs a value.
+static std::string deckText(const path& file) {
+    static const std::regex flag(R"(^(\s+(?:- )?(?:only_here|no_shadow))\s*(#.*)?$)");
+    std::ifstream in(file);
+    std::string text, line;
+    while (std::getline(in, line))
+        text += std::regex_replace(line, flag, "$1: true $2") + "\n";
+    return text;
+}
+
 void DeckLoader::parse() {
     if (!io::file_exists(source_path))
         throw std::runtime_error("did not find deck file " + source_path.string());
     try {
-        const YAML::Node root = YAML::LoadFile(source_path.string());
+        const YAML::Node root = YAML::Load(deckText(source_path));
         source = yamlToJson(root);
         line_of.clear();
         indexLines(root, source, line_of);
@@ -671,6 +682,7 @@ void DeckLoader::buildImpl(SlideManager& show) {
             if (k == key) return true;
         return false;
     };
+    sun_items.clear();
     applyDeckConfig();
     loadLatexResources();
     // read at every build, so a "snippets:" line added live is loaded. Loading is
@@ -685,6 +697,8 @@ void DeckLoader::buildImpl(SlideManager& show) {
         else
             throw std::runtime_error("\"snippets\" must be a file name or a list of them");
     }
+    // read here because the name can be a snippet
+    sun_items.configure(source.contains("config") && source["config"].contains("sun") ? source["config"]["sun"] : json());
     deck_groups.clear();
     expanding.clear();
     collectors.clear();
@@ -1510,6 +1524,17 @@ static const ItemSpec* sceneSpecOf(const json& item) {
 }
 
 // "at:" is the gizmo label, "transform:" what snippets drive inside its frame
+// "no_shadow" of a scene item. A set can write "no_shadow: false" to get the shadow back.
+static void applyShadow(StateInSlide& sis, const json& item) {
+    if (item.contains("no_shadow"))
+        sis.shadow = readFlag(item, "no_shadow") ? 0 : 1;
+}
+
+static void refuseShadow(const std::string& name, const json& item) {
+    if (item.contains("no_shadow"))
+        throw std::runtime_error("\"" + name + "\" is not in the 3D scene, so it does not take \"no_shadow\"");
+}
+
 static PrimitiveInSlide placeSceneItem(const PolyscopePrimitivePtr& poly, const json& item) {
     scalar alpha = item.value("alpha", 1.);
     if (item.contains("at") && !item["at"].is_string())
@@ -1568,6 +1593,7 @@ static void placeScene(StateInSlide& sis, const json& item) {
         sis.liveTransform = readTransform(item["transform"]);
     if (item.contains("alpha"))
         sis.alpha = item["alpha"].get<scalar>();
+    applyShadow(sis, item);
 }
 
 // the state a C++ registration gave this primitive, null when it is not a registered object
@@ -1589,7 +1615,7 @@ static const StateInSlide* registeredState(const std::map<std::string, Primitive
 // It is refused when a member already places itself, and otherwise given to the scene members that have no place.
 static bool placeGroup(SlideManager& show, const std::string& name, const PrimitiveGroup& G,
                        const json& item) {
-    if (!deckPlacement(item))
+    if (!deckPlacement(item) && !item.contains("no_shadow"))
         return false;
     for (const auto& [ptr, sis] : G.buffer)
         refuseOverride(name, sis, item);
@@ -1673,9 +1699,9 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             auto now = slide.find(std::static_pointer_cast<Primitive>(poly));
             if (now == slide.end())
                 throw std::runtime_error("\"set\" of an item that is not on this slide");
-            if (!item.contains("at") && !item.contains("transform"))
-                throw std::runtime_error("\"set\" of a scene item needs an \"at:\" label or a "
-                                         "\"transform:\"");
+            if (!item.contains("at") && !item.contains("transform") && !item.contains("no_shadow"))
+                throw std::runtime_error("\"set\" of a scene item needs an \"at:\" label, a "
+                                         "\"transform:\" or \"no_shadow\"");
             // what the set does not say, alpha included, stays as it was
             StateInSlide state = now->second;
             placeScene(state, item);
@@ -1684,6 +1710,7 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             return;
         }
         auto prim = resolveScreen(set_name);
+        refuseShadow(set_name, item);
         if (item.contains("depth"))
             prim->setDepth(item["depth"].get<int>());
         placeScreenItem(show, prim, item, "", true);
@@ -1744,6 +1771,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             declareShaderView(sh, item);
             declareObjectShaderInputs(sh, name, item);
         }
+        if (!pis.first->isPolyscopePrimitive())
+            refuseShadow(name, item);
         if (pis.first->isScreenSpace()) {
             const bool own = !deckPlacement(item) && definesPlacement(pis.second);
             placeScreenItem(show, std::static_pointer_cast<ScreenPrimitive>(pis.first), item, name,
@@ -1752,6 +1781,7 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         }
         if (pis.first->isPolyscopePrimitive() && (item.contains("at") || item.contains("transform")))
             pis = placeSceneItem(std::static_pointer_cast<PolyscopePrimitive>(pis.first), item);
+        applyShadow(pis.second, item);
         show.addToLastSlide(pis);
         markUsed(pis.first);
     } else if (const ItemSpec* spec = sceneSpecOf(item)) {
@@ -1760,7 +1790,9 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         if (spec->configure)
             spec->configure(prim, item, name);
         nameItem(name, prim, item.contains("id"));
-        show.addToLastSlide(placeSceneItem(std::static_pointer_cast<PolyscopePrimitive>(prim), item));
+        auto pis = placeSceneItem(std::static_pointer_cast<PolyscopePrimitive>(prim), item);
+        applyShadow(pis.second, item);
+        show.addToLastSlide(pis);
         markUsed(prim);
     } else if (item.contains("arrow")) {
         const json& raw = item["arrow"];
@@ -1979,6 +2011,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             show << Background(c.Value.x, c.Value.y, c.Value.z, c.Value.w);
         } else
             throw std::runtime_error("\"background\" takes a colour name, \"#rrggbb\" or [r,g,b(,a)]");
+    } else if (item.contains("sun")) {
+        show << sun_items.read(item);
     } else if (item.contains("pause")) {
         show << Pause::Add(item["pause"].get<TimeTypeSec>());
     } else {

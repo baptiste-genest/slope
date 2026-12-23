@@ -1,4 +1,5 @@
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
+#include "content/polyscope_primitives/Shadows.h"
 
 size_t slope::PolyscopePrimitive::count = 0;
 std::vector<glm::vec3> slope::PolyscopePrimitive::colors = {};
@@ -79,22 +80,28 @@ slope::PrimitiveInSlide slope::PolyscopePrimitive::at(scalar alpha) {
     return {get(pid), sis};
 }
 
-void slope::PolyscopePrimitive::draw(const TimeObject& t, const StateInSlide& sis) {
+void slope::PolyscopePrimitive::apply(const StateInSlide& sis) {
     syncColor();
     polyscope_ptr->setTransparency(sis.getAlpha());
-    polyscope_ptr->setTransform(sis.getLocalToWorld().getMatrix() * localTransform.getMatrix());
+    Shadows::Cast(polyscope_ptr, sis.shadow);
+    setTransform(sis);
+}
+
+slope::PrimitiveInSlide slope::NoShadow(PrimitiveInSlide pis) {
+    pis.second.shadow = 0;
+    return pis;
+}
+
+void slope::PolyscopePrimitive::draw(const TimeObject& t, const StateInSlide& sis) {
+    apply(sis);
 }
 
 void slope::PolyscopePrimitive::playIntro(const TimeObject& t, const StateInSlide& sis) {
-    syncColor();
-    polyscope_ptr->setTransparency(sis.getAlpha());
-    polyscope_ptr->setTransform(sis.getLocalToWorld().getMatrix() * localTransform.getMatrix());
+    apply(sis);
 }
 
 void slope::PolyscopePrimitive::playOutro(const TimeObject& t, const StateInSlide& sis) {
-    syncColor();
-    polyscope_ptr->setTransparency(sis.getAlpha());
-    polyscope_ptr->setTransform(sis.getLocalToWorld().getMatrix() * localTransform.getMatrix());
+    apply(sis);
 }
 
 slope::PrimitiveInSlide slope::PolyscopePrimitive::at(const Transform& T, scalar alpha) {
@@ -140,6 +147,7 @@ void slope::PolyscopePrimitive::forceDisable() {
 void slope::PolyscopePrimitive::unregisterFromPolyscope() {
     if (!polyscope_ptr)
         return;
+    Shadows::Cast(polyscope_ptr, 1);
     polyscope_ptr->remove();
     polyscope_ptr = nullptr;
 }

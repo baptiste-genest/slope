@@ -1,6 +1,7 @@
 #ifndef DECKLOADER_H
 #define DECKLOADER_H
 
+#include "slides/deck/items/SunItems.h"
 #include "slides/core/SlideManager.h"
 #include "content/core/PrimitiveGroup.h"
 #include "content/config/io.h"
@@ -53,6 +54,8 @@ using PolyscopePrimitivePtr = std::shared_ptr<PolyscopePrimitive>;
  *   top:    [0.5, 0.08]                # moves the TOP / CENTER / BOTTOM points
  *   center: [0.5, 0.5]
  *   bottom: [0.5, 0.92]
+ *   sun: morning                       # sun of every slide, until one names another
+ *   shadows: {softness: 0.03, floor: -1}   # also darkness and up, look of the whole deck
  * slides:
  *   - frame:
  *       - title: My title
@@ -479,6 +482,8 @@ private:
     std::map<std::string, DeckGroup> deck_groups;
     // Chain of group calls, used to detect a group that calls itself.
     std::vector<std::string> expanding;
+    // Reads the "sun:" keys of the deck.
+    SunItems sun_items;
     // Registers a top-level group.
     void declareGroup(const std::string& name, const json& val);
     // Name of the group that an item calls, or null for a plain item.

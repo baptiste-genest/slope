@@ -79,6 +79,16 @@ vec parseVec3(const json& v) {
     return vec(v[0].get<scalar>(), v[1].get<scalar>(), v[2].get<scalar>());
 }
 
+bool readFlag(const json& item, const std::string& key) {
+    if (!item.contains(key))
+        return false;
+    if (item[key].is_null())
+        return true;
+    if (!item[key].is_boolean())
+        throw std::runtime_error("\"" + key + "\" does not take a value");
+    return item[key].get<bool>();
+}
+
 RGBA parseColor(const json& c) {
     if (c.is_array()) {
         if (c.size() < 3 || c.size() > 4)

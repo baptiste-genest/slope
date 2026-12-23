@@ -81,6 +81,9 @@ public:
     void stills(int count, const std::function<void(int)>& each);
     // Starts the change into slide i, the slide before being settled.
     void beginChange(int i);
+    // Records this change as part of a film, `start` seconds after its beginning. The clocks continue
+    // from one slide to the next. Call it just after beginChange.
+    void film(TimeTypeSec start);
     // Sets the time since the change, and the frame step that animations integrate.
     void at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run = false);
     // Ends the change, before a settled capture or the next change.
@@ -127,11 +130,11 @@ private:
     // Builds the TimeObject of the frame. It is called once per frame, so every primitive shares the same delta.
     inline TimeObject getTimeObject() const {
         TimeObject T;
-        T.from_begin = TimeFrom(from_begin);
-        T.from_action = TimeFrom(state.from_action);
+        T.from_begin = ShowClock::since(from_begin);
+        T.from_action = ShowClock::since(state.from_action);
         T.absolute_frame_number = state.current;
-        T.delta_time = TimeFrom(last_frame);
-        last_frame = Time::now();
+        T.delta_time = ShowClock::since(last_frame);
+        last_frame = ShowClock::now();
         TimeObject::keyframes = &keyframes;
         TimeObject::slide_times = &slide_times;
         return T;
@@ -148,9 +151,13 @@ private:
     struct Offline {
         bool settled = true;
         TimeTypeSec dt = 0, step = 1. / 30;
-        // the clocks of the primitives already there run with dt, instead of staying settled
+        // if true, the clocks started before the change also advance with dt
         bool clocks_run = false;
         std::set<PrimitivePtr> appearing;
+        // for a film, start time of this change, of each slide and of each primitive
+        std::optional<TimeTypeSec> start;
+        std::map<int, TimeTypeSec> arrivals;
+        std::map<PrimitivePtr, TimeTypeSec> born;
         std::string label;
     } offline;
     // Draws one frame of the current slide for the outputs, called by polyscope during a capture.
@@ -163,7 +170,9 @@ private:
 
     WindowManager wm;
     TimeStamp from_begin;
-    mutable TimeStamp last_frame = Time::now();
+    // Start of the talk in real time, for the prompter.
+    TimeStamp talk_start;
+    mutable TimeStamp last_frame = ShowClock::now();
     ImGuiWindowFlags window_flags = 0;
 
     // Draws a slide at time t, with the TimeObject of the frame.
@@ -171,6 +180,8 @@ private:
 
     // Finds the background of the current slide, blending from the previous one during a transition.
     void updateBackground(parameter transition);
+    // Updates the shadows, `t` seconds after the slide change.
+    void updateSun(TimeTypeSec t, parameter transition);
 
     // Shows the panel that edits the transform of the selected label.
     void transformEditor();

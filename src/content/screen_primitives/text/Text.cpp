@@ -1,10 +1,17 @@
 #include "content/screen_primitives/text/Text.h"
 #include "content/screen_primitives/layout/Canvas.h"
+#include <cfloat>
 
 namespace slope {
 
-// Scale at which Text is drawn on screen. display() and getSize() must use the same value.
-static constexpr float kFontScale = 1.5f;
+// Font height in pixels for a slide of height 1080.
+static constexpr float kDesignSize = 27.f;
+
+static float fontSize() { return kDesignSize * float(Canvas::pixelScale()); }
+
+static ImVec2 sizeOf(const std::string& s) {
+    return ImGui::GetFont()->CalcTextSizeA(fontSize(), FLT_MAX, 0.f, s.c_str());
+}
 
 Text::TextPtr Text::Add(const std::string& content) {
     TextPtr rslt = NewPrimitive<Text>();
@@ -13,28 +20,16 @@ Text::TextPtr Text::Add(const std::string& content) {
 }
 
 void Text::display(const StateInSlide& sis) const {
-    //set imgui font size
-    ImGui::SetWindowFontScale(kFontScale);
-
-    // CalcTextSize reports the unscaled size, so the centring offset has to use
-    // the factor the text is actually drawn at
-    auto size = ImGui::CalcTextSize(content.c_str());
-    size.x *= kFontScale;
-    size.y *= kFontScale;
-
-    ImGuiStyle* style = &ImGui::GetStyle();
-    auto old = style->Colors[ImGuiCol_Text];
+    const ImVec2 size = sizeOf(content);
     // ink follows the background, as the rest of the HUD already does
     const auto& bg = Canvas::background;
-    style->Colors[ImGuiCol_Text] =
-        RGBA(ImVec4(1.f - bg[0], 1.f - bg[1], 1.f - bg[2], sis.getAlpha()));
-    auto P = sis.getAbsolutePosition();
-    ImGui::SetCursorScreenPos(ImVec2(P.x - size.x * 0.5, P.y - size.y * 0.5));
-    ImGui::Text(content.c_str());
-
-    style->Colors[ImGuiCol_Text] = old;
-
-    //ImGui::PopFont();
+    const ImU32 ink = ImGui::ColorConvertFloat4ToU32(ImVec4(1.f - bg[0], 1.f - bg[1], 1.f - bg[2], sis.getAlpha()));
+    const auto P = sis.getAbsolutePosition();
+    const ImVec2 corner(P.x - size.x * 0.5f, P.y - size.y * 0.5f);
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), fontSize(), corner, ink, content.c_str());
+    // ImGui item, so that the caller can get its rectangle
+    ImGui::SetCursorScreenPos(corner);
+    ImGui::Dummy(size);
 }
 
 void Text::playIntro(const TimeObject&, const StateInSlide& sis) {
@@ -46,9 +41,8 @@ void Text::playOutro(const TimeObject&, const StateInSlide& sis) {
 }
 
 Primitive::Size Text::getSize() const {
-    // must agree with display(), the hit box and relative placement use it
-    auto size = ImGui::CalcTextSize(content.c_str());
-    return Size(size.x * kFontScale, size.y * kFontScale);
+    const ImVec2 size = sizeOf(content);
+    return Size(size.x, size.y);
 }
 
 } // namespace slope

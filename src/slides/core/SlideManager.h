@@ -72,7 +72,7 @@ public:
         show.addToLastSlide(ptr, StateInSlide(vec2(0.5, 0.5)));
     };
 
-    // Starts a new empty slide. The background is kept from the previous one.
+    // Starts a new empty slide. The background and the sun are kept from the previous one.
     void newFrame();
 
     // Adds a copy of the last slide, so the next primitives are added to a new step.
@@ -245,6 +245,14 @@ inline SlideManager& operator<<(SlideManager& SM, CameraViewPtr cam) {
 
 inline SlideManager& operator<<(SlideManager& SM, const Background& bg) {
     SM.getLastSlide().background = bg.color;
+    return SM;
+}
+
+inline SlideManager& operator<<(SlideManager& SM, const Sun& sun) {
+    Slide& s = SM.getLastSlide();
+    s.sun = sun;
+    if (!sun.only_here)
+        s.kept_sun = sun;
     return SM;
 }
 

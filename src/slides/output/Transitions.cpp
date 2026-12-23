@@ -3,7 +3,6 @@
 #include <cstdio>
 
 // Replays each slide change. The clock that renderSlide uses for a transition is set back in time.
-// Camera flights do not replay.
 void slope::output::transitions(Slideshow& show) {
     const int samples = Options::ExportTransitionSamples;
     // one folder per project, so two exported decks do not overwrite each other

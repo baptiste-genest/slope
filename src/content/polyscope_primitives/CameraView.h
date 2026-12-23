@@ -1,6 +1,7 @@
 #ifndef CAMERAVIEW_H
 #define CAMERAVIEW_H
 
+#include <optional>
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
 #include "content/config/Options.h"
 #include <fstream>
@@ -44,8 +45,8 @@ public:
     // Moves the camera to the view. With allow_fly false, it jumps there at once, as needed
     // when going through the slide menu or skipping a frame.
     void enable(bool allow_fly = true) {
-        // A flight lasts several frames and an export would capture it half way, so it jumps instead.
-        bool fly = flyTo && allow_fly && !Options::ExportMode;
+        const bool fly = flyTo && allow_fly;
+        replayed.reset();
         // polyscope's own flight lasts 0.4s, so jump, read the target, step back and fly there
         const glm::mat4 start = polyscope::view::getCameraViewMatrix();
         const float start_fov = polyscope::view::fov;
@@ -60,16 +61,32 @@ public:
             polyscope::view::upDir = closestAxis(up);
             polyscope::view::lookAt(from, to, up, false);
         }
+        scene_up = fromFile ? upAxisOf(polyscope::view::getCameraViewMatrix()) : toVec(closestAxis(up));
         if (!fly)
             return;
         const glm::mat4 target = polyscope::view::getCameraViewMatrix();
         const float target_fov = polyscope::view::fov;
+        // polyscope flights use the real time, and an export does not
+        if (Options::ExportMode) {
+            replayed = Flight{start, target, start_fov, target_fov, fly_seconds};
+            return;
+        }
         polyscope::view::setCameraViewMatrix(start);
         polyscope::view::fov = start_fov;
         polyscope::view::startFlightTo(target, target_fov, fly_seconds);
     }
     // Duration of the flight in seconds.
     void setFlightDuration(float seconds) { fly_seconds = seconds; }
+    // Up axis of the last enabled view, or the one of polyscope if there is none.
+    static vec sceneUp() { return scene_up ? *scene_up : toVec(polyscope::view::upDir); }
+    // Places the camera `seconds` after the start of the last flight. Used by exports.
+    static void replayFlight(float seconds);
+    // Moves the camera to the end of the last flight and forgets the flight.
+    static void endReplay();
+    // Projection times view of the camera at the end of its flight.
+    static glm::mat4 destination();
+    // Up axis of a view matrix. The "upDir" of a saved view is not reliable because polyscope can change it.
+    static vec upAxisOf(const glm::mat4& view);
     // Returns to the home view of polyscope.
     void disable() {
         polyscope::view::resetCameraToHomeView();
@@ -84,6 +101,15 @@ private:
         if (a.y >= a.x) return d.y < 0 ? Up::NegYUp : Up::YUp;
         return d.x < 0 ? Up::NegXUp : Up::XUp;
     }
+
+    static vec toVec(polyscope::view::UpDir d);
+    static inline std::optional<vec> scene_up;
+
+    struct Flight {
+        glm::mat4 start, target;
+        float start_fov, target_fov, seconds;
+    };
+    static inline std::optional<Flight> replayed;
 
     bool fromFile = false;
     glm::vec3 from, to, up;

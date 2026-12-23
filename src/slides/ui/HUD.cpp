@@ -38,7 +38,7 @@ void slope::HUD::drawSlideNumber(size_t current_slide) const {
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     const auto& bg = Canvas::background;
     const ImU32 ink = ImGui::ColorConvertFloat4ToU32(ImVec4(1.f - bg[0], 1.f - bg[1], 1.f - bg[2], 0.35f));
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), b, ink, 1.5f);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y), b, ink, 1.5f * float(Canvas::pixelScale()));
 }
 
 void slope::HUD::drawGizmoMode(const std::string& what) const {
@@ -50,8 +50,21 @@ void slope::HUD::drawGizmoMode(const std::string& what) const {
     ImU32 col = IM_COL32(inv(bg[0]), inv(bg[1]), inv(bg[2]), 200);
 
     std::string label = "gizmo mode : " + what;
-    float size = ImGui::GetFontSize() * 1.5f;
+    float size = 40.f * float(Canvas::pixelScale());
     dl->AddText(ImGui::GetFont(), size, Canvas::toScreen(vec2(0.02, 0.02)), col, label.c_str());
+}
+
+void slope::HUD::drawPaused() const {
+    const auto S = Canvas::size();
+    const ImVec2 at = Canvas::toScreen(vec2(0.98, 0.03));
+    const float h = S.y * 0.02f, w = h * 0.3f;
+    const auto& bg = Canvas::background;
+    auto inv = [](float f) { return (int)((1.0f - f) * 255 + 0.5f); };
+    const ImU32 col = IM_COL32(inv(bg[0]), inv(bg[1]), inv(bg[2]), 110);
+    for (int i = 0; i < 2; i++) {
+        const float x = at.x - w - i * 2 * w;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x, at.y), ImVec2(x + w, at.y + h), col);
+    }
 }
 
 void slope::HUD::drawPauseIndicator(float elapsed, float duration) const {
@@ -62,7 +75,7 @@ void slope::HUD::drawPauseIndicator(float elapsed, float duration) const {
 
     constexpr float padding = 0.02f;
     constexpr float norm_y = 1.0f - 0.07f;
-    constexpr float thickness = 2.5f;
+    const float thickness = 2.5f * float(Canvas::pixelScale());
     constexpr int segments = 48;
 
     float radius = S.y * 0.012f;

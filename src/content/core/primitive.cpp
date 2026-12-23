@@ -36,7 +36,7 @@ slope::index slope::Primitive::relativeSlideIndex(index in) {
 }
 
 void slope::Primitive::handleInnerTime() {
-    inner_time = Time::now();
+    inner_time = ShowClock::now();
 }
 
 void slope::Primitive::play(const TimeObject& t, const StateInSlide& sis) {
@@ -88,7 +88,7 @@ void slope::Primitive::enable() {
 }
 
 slope::TimeTypeSec slope::Primitive::getInnerTime() {
-    return TimeFrom(inner_time);
+    return ShowClock::since(inner_time);
 }
 
 bool slope::Primitive::isExclusive() const {

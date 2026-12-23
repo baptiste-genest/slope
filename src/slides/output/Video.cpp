@@ -6,7 +6,7 @@
 
 // Each slide change is replayed as in transitions(), then the settled slide is held for
 // RecordDwell seconds with the clocks still advancing. Frames are numbered globally so
-// ffmpeg reads one sequence. Camera flights do not replay.
+// ffmpeg reads one sequence.
 void slope::output::video(Slideshow& show) {
     const int fps = std::max(1, Options::RecordFPS);
     const TimeTypeSec step = 1.0 / fps;
@@ -24,10 +24,12 @@ void slope::output::video(Slideshow& show) {
         capture(dir / name);
     };
 
+    TimeTypeSec start = 0;
     const int count = show.slideCount();
     for (int i = 0; i < count; i++) {
         spdlog::info("recording slide {} / {}", i + 1, count);
         show.beginChange(i);
+        show.film(start);
         const TimeTypeSec span = show.changeDuration(i);
         for (TimeTypeSec dt = 0; dt < span; dt += step) {
             show.at(dt, step);
@@ -38,6 +40,7 @@ void slope::output::video(Slideshow& show) {
             show.at(span + f * step, step);
             shot();
         }
+        start += span + dwell_frames * step;
     }
     show.endOffline();
 

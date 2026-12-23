@@ -43,7 +43,11 @@ public:
         // Frame of the last read.
         long last_read = -1;
         Visible vis = Visible::None;
+        // Name of the parameter that gives the value until this one is edited, see Follow.
+        std::string follows;
         virtual ~Entry() {}
+        // A copy, with the same bounds.
+        virtual std::shared_ptr<Entry> clone() const = 0;
         // Draws the widget of the panel and returns true when the value changed.
         virtual bool drawUI(const char* label) = 0;
         // Clamps, normalizes and updates the gizmo after a write from C++.
@@ -55,6 +59,7 @@ public:
     using EntryPtr = std::shared_ptr<Entry>;
 
     struct ScalarEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<ScalarEntry>(*this); }
         scalar value = 0, min = 0, max = 0;
         // When true, there is no upper bound but the value stays above min.
         bool open_max = false;
@@ -64,6 +69,7 @@ public:
         void fromJson(const json& j) override { value = j; }
     };
     struct IntEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<IntEntry>(*this); }
         int value = 0, min = 0, max = 0;
         bool drawUI(const char* label) override;
         void onWritten() override;
@@ -71,6 +77,7 @@ public:
         void fromJson(const json& j) override { value = j; }
     };
     struct BoolEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<BoolEntry>(*this); }
         bool value = false;
         bool drawUI(const char* label) override;
         json toJson() const override { return value; }
@@ -79,6 +86,7 @@ public:
     // One name of a fixed list, drawn as a dropdown.
     // It is saved by name, so reordering the options does not change the file.
     struct EnumEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<EnumEntry>(*this); }
         int value = 0;
         std::vector<std::string> options;
         bool drawUI(const char* label) override;
@@ -89,6 +97,7 @@ public:
         const std::string& choice() const;
     };
     struct ColorEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<ColorEntry>(*this); }
         RGBA value = RGBA(1.f, 1.f, 1.f, 1.f);
         bool drawUI(const char* label) override;
         json toJson() const override;
@@ -96,6 +105,7 @@ public:
     };
     // The bounds min and max apply to both components.
     struct Vec2Entry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<Vec2Entry>(*this); }
         vec2 value = vec2::Zero();
         scalar min = 0, max = 0;
         bool drawUI(const char* label) override;
@@ -105,6 +115,7 @@ public:
     };
     // The bounds min and max apply to the three components.
     struct VecEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<VecEntry>(*this); }
         vec value = vec::Zero();
         scalar min = 0, max = 0;
         bool drawUI(const char* label) override;
@@ -114,6 +125,7 @@ public:
     };
     // A unit vector, edited by aiming on a ball facing the camera.
     struct DirEntry : Entry {
+        std::shared_ptr<Entry> clone() const override { return std::make_shared<DirEntry>(*this); }
         vec value = vec(0, 0, 1);
         bool drawUI(const char* label) override;
         void onWritten() override;
@@ -192,6 +204,10 @@ public:
     // The chosen option of an enum, for code without a handle. Empty when the name is unknown.
     static std::string choice(const std::string& name);
 
+    // Declares a parameter that uses the value of `leader` until it is edited.
+    // Once it is edited, the Tuner shows a button to use the value of `leader` again.
+    static void Follow(const std::string& name, const std::string& leader);
+
     // Changes the default of a parameter, keeping its type and bounds.
     // A saved or edited value still wins over it.
     // The value must have the shape used in the file, otherwise it throws.
@@ -201,6 +217,8 @@ public:
     // Sets a parameter from a json value, like write() does from numbers.
     // It is never saved and it wins over the value held by the Tuner.
     static bool drive(const std::string& name, const json& value);
+    // True when the file contains a value for this name, even if it is not declared.
+    static bool isSaved(const std::string& name);
     // Value in the shape used in the file, or null when the name is unknown.
     static json valueOf(const std::string& name);
     // Declares a 2D vector.
@@ -285,6 +303,11 @@ private:
 
     template <class E>
     static std::shared_ptr<E> addEntry(const std::string& name);
+
+    // Copies the value of the parameter it follows, if there is one.
+    static void followLeader(Entry& e);
+    // Removes the edited value of a parameter that follows another one.
+    static void followAgain(const std::string& name);
 
     // A parameter can be declared again while the show runs, for example when the deck reloads.
     // An edit not yet saved is then the newest value and wins over the default and the file.

@@ -3,6 +3,7 @@
 
 #include "libslope.h"
 #include "math/kernels.h"
+#include "content/core/ShowClock.h"
 #include "content/core/TimeObject.h"
 #include "content/config/Options.h"
 #include <fstream>
@@ -66,7 +67,7 @@ struct Primitive {
 
     // Sets the inner clock so getInnerTime() returns t, used to skip the intro on export.
     void settleInnerTime(TimeTypeSec t) {
-        inner_time = Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(t));
+        inner_time = ShowClock::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(t));
     }
 
     // Draws the primitive during a slide.

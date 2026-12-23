@@ -27,6 +27,8 @@ public:
     // Draws the number of the current slide in the bottom right corner, unless it is a bonus slide.
     // It is underlined when the next slide has another title.
     void drawSlideNumber(size_t current_slide) const;
+    // Draws the pause icon.
+    void drawPaused() const;
     // Draws the progress of a pause, given the elapsed time and the total duration in seconds.
     void drawPauseIndicator(float elapsed, float duration) const;
     // Draws the name of the active gizmo mode.

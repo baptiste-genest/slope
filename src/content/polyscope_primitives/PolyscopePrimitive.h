@@ -103,7 +103,13 @@ private:
 
     // Sends the current color to polyscope.
     void syncColor();
+    // Sends the color, the opacity, the shadow and the transform to polyscope.
+    void apply(const StateInSlide& sis);
 };
+
+// Same primitive without its shadow, as in show << NoShadow(mesh->at("spot")).
+PrimitiveInSlide NoShadow(PrimitiveInSlide pis);
+
 // Finds its quantity again by name, since polyscope deletes a quantity when another of that name is added.
 template <class T>
 class QuantityByName {

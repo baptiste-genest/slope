@@ -1,5 +1,6 @@
 #ifndef VECTORFIELD_H
 #define VECTORFIELD_H
+#include "content/polyscope_primitives/Shadows.h"
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
 #include "math/utils.h"
 
@@ -18,14 +19,17 @@ public:
     // Field with the vector V[i] at the point X[i], and arrow length scale l0.
     VectorField(const vecs& X, const vecs& V, double l0 = 0.1);
     virtual void draw(const TimeObject& time, const StateInSlide& sis) override {
+        Shadows::Cast(pc, sis.shadow);
         pc->setEnabled(true);
         pq->setEnabled(true);
         pq->setVectorLengthScale(length, false);
     }
     virtual void playIntro(const TimeObject& t, const StateInSlide& sis) override {
+        Shadows::Cast(pc, sis.shadow);
         pq->setVectorLengthScale(t.transition_parameter * length, false);
     }
     virtual void playOutro(const TimeObject& t, const StateInSlide& sis) override {
+        Shadows::Cast(pc, sis.shadow);
         pq->setVectorLengthScale((1 - t.transition_parameter) * length, false);
     }
     virtual void forceDisable() override {

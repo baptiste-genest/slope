@@ -27,12 +27,14 @@
 #endif
 
 void slope::Slideshow::nextFrame() {
+    ShowClock::resume(); // otherwise the transition would be paused
     if (state.current == slides.size() - 1)
         return;
     state.goForward();
 }
 
 void slope::Slideshow::previousFrame() {
+    ShowClock::resume();
     if (!state.current)
         return;
     for (auto& s : uniqueNext(transitions[state.current - 1]))
@@ -50,6 +52,7 @@ void slope::Slideshow::previousFrame() {
 }
 
 void slope::Slideshow::forceNextFrame() {
+    ShowClock::resume(); // otherwise the transition would be paused
     if (state.current == slides.size() - 1)
         return;
     for (auto& s : uniquePrevious(transitions[state.current]))
@@ -94,7 +97,7 @@ void slope::Slideshow::play() {
     if (!initialized)
         initializeSlides();
 
-    auto t = TimeFrom(state.from_action);
+    auto t = ShowClock::since(state.from_action);
     auto& CS = slides[state.current];
     setInnerTime();
     noteSlideArrival();
@@ -106,6 +109,7 @@ void slope::Slideshow::play() {
     Snippet::setTime(ST);
 
     updateBackground(T.slide_progress);
+    updateSun(t, T.slide_progress);
 
     // Depth peeling costs a full scene pass per layer, and alpha only drops
     // during transitions. Dropping it here lets polyscope turn it back on by
@@ -118,12 +122,15 @@ void slope::Slideshow::play() {
     prompt();
 
     if (state.isPaused()) {
-        hud.drawPauseIndicator(TimeFrom(*state.pause_since), CS.pause_duration);
-        if (TimeFrom(*state.pause_since) >= CS.pause_duration) {
+        hud.drawPauseIndicator(ShowClock::since(*state.pause_since), CS.pause_duration);
+        if (ShowClock::since(*state.pause_since) >= CS.pause_duration) {
             state.stopPause();
             nextFrame();
         }
     }
+
+    if (ShowClock::paused())
+        hud.drawPaused();
 
     handleInputs();
     time_tracker.record(getSlideTitle(state.current));
@@ -202,6 +209,18 @@ void slope::Slideshow::updateBackground(parameter transition) {
     polyscope::view::bgColor = inverseTonemap(Canvas::background);
 }
 
+void slope::Slideshow::updateSun(TimeTypeSec t, parameter transition) {
+    if (slides.empty())
+        return;
+    const Slide& CS = slides[state.current];
+    const scalar fly = CS.sun ? CS.sun->fly : 0;
+    // a flight can be longer than the transition, but a jump has no flight
+    const bool moving = state.current > 0 && state.animated && (transition < 1 || t < fly);
+    Shadows::Apply(moving ? Sun::Blend(slides[state.current - 1].shadows(), CS.shadows(), fly, t, transition)
+                          : CS.shadows(),
+                   state.visit, transition);
+}
+
 void slope::Slideshow::renderSlide(TimeTypeSec t, Slide& CS, TimeObject& T) {
     // latex texture reloads are only safe from here, see Latex::requestTexels
     Latex::in_render_pass = true;
@@ -253,7 +272,7 @@ void slope::Slideshow::renderSlide(TimeTypeSec t, Slide& CS, TimeObject& T) {
 }
 
 void slope::Slideshow::noteSlideArrival() {
-    const TimeTypeSec now = TimeFrom(from_begin);
+    const TimeTypeSec now = ShowClock::since(from_begin);
     // a jump skips the slides before it, so back-fill them as settled
     constexpr TimeTypeSec settle_time = 10;
     for (int k = 0; k < (int)state.current; k++)
@@ -285,10 +304,10 @@ void slope::Slideshow::prompt() {
         return;
     for (const auto& R : scripts_ranges)
         if (R.inRange(state.current)) {
-            prompter_ptr->write(R.tag, from_begin);
+            prompter_ptr->write(R.tag, talk_start);
             return;
         }
-    prompter_ptr->erase(from_begin);
+    prompter_ptr->erase(talk_start);
 }
 
 void slope::Slideshow::handleTransition() {
@@ -416,6 +435,7 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
         polyscope::init();
     }
     spdlog::info("GPU : {}", graphicsCardName());
+    Shadows::Init();
     polyscope::options::buildGui = false;
     polyscope::options::autocenterStructures = false;
     polyscope::options::autoscaleStructures = false;
@@ -460,6 +480,7 @@ std::string slope::Slideshow::getSlideTitle(int i) {
 void slope::Slideshow::goToSlide(int slide_nb) {
     if ((size_t)slide_nb == state.current)
         return;
+    ShowClock::resume();
     for (auto& p : slides[state.current])
         p.first->disable();
     state.jumpTo(slide_nb);
@@ -543,7 +564,8 @@ void slope::Slideshow::run() {
 void slope::Slideshow::initializeSlides() {
     precomputeTransitions();
     loadSlides();
-    from_begin = Time::now();
+    from_begin = ShowClock::now();
+    talk_start = Time::now();
     time_tracker.load();
     time_tracker.start();
     slides[state.current].setCam();
@@ -554,7 +576,7 @@ void slope::Slideshow::drawOffline() {
     ImGuiWindowConfig();
     ImGui::Begin("Slope", NULL, window_flags);
     auto backdate = [](TimeTypeSec s) {
-        return Time::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(s));
+        return ShowClock::now() - std::chrono::duration_cast<TimeStamp::duration>(DurationSec(s));
     };
     auto& CS = slides[state.current];
     if (offline.settled) {
@@ -566,11 +588,12 @@ void slope::Slideshow::drawOffline() {
         // two slides ago is only milliseconds old and an ease built on it would
         // render mid flight. Back date every arrival, as from_action is.
         for (auto& [slide, when] : slide_times)
-            when = TimeFrom(from_begin) - Settled;
+            when = ShowClock::since(from_begin) - Settled;
         TimeObject T = getTimeObject();
         Snippet::setTime(T);
         // settled, so no lerp out of the previous slide
         updateBackground(1);
+        updateSun(Settled, 1);
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
         for (auto& s : CS.getDepthSorted())
             s.first->play(T, CS[s.first]);
@@ -578,14 +601,26 @@ void slope::Slideshow::drawOffline() {
         const TimeTypeSec dt = offline.dt;
         // the clock renderSlide reads, so t is exactly the sample time
         state.from_action = backdate(dt);
-        // every arrival, since noteSlideArrival only knows the current slide
-        const TimeTypeSec now = TimeFrom(from_begin);
-        for (int k = 0; k <= (int)state.current; k++)
-            slide_times[k] = now - (k == (int)state.current ? dt : Settled);
-        // one arriving on this very change enters at the midpoint, not before
-        for (auto& p : CS)
-            p.first->settleInnerTime(offline.appearing.count(p.first) ? std::max<TimeTypeSec>(0, dt - transitionTime)
-                                                                      : Settled + (offline.clocks_run ? dt : 0));
+        if (offline.start) {
+            const TimeTypeSec now = *offline.start + dt;
+            from_begin = backdate(now);
+            slide_times = offline.arrivals;
+            for (auto& [p, born] : offline.born)
+                p->settleInnerTime(std::max<TimeTypeSec>(0, now - born));
+        } else {
+            // time since the start of the previous slides
+            const TimeTypeSec earlier = Settled + (offline.clocks_run ? dt : 0);
+            if (offline.clocks_run)
+                from_begin = backdate(earlier);
+            // set the time of every slide, because noteSlideArrival only sets the current one
+            const TimeTypeSec now = ShowClock::since(from_begin);
+            for (int k = 0; k <= (int)state.current; k++)
+                slide_times[k] = now - (k == (int)state.current ? dt : earlier);
+            // new primitives appear at the middle of the transition
+            for (auto& p : CS)
+                p.first->settleInnerTime(offline.appearing.count(p.first) ? std::max<TimeTypeSec>(0, dt - transitionTime)
+                                                                          : earlier);
+        }
         TimeObject T = getTimeObject();
         // the wall clock delta is microseconds here, and nothing could integrate it
         T.delta_time = offline.step;
@@ -594,13 +629,17 @@ void slope::Slideshow::drawOffline() {
         ST.transition_parameter = T.slide_progress;
         Snippet::setTime(ST);
         updateBackground(T.slide_progress);
+        updateSun(dt, T.slide_progress);
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
+        // a flight starts at the middle of the transition. renderSlide can start one, so replay it again after
+        CameraView::replayFlight(dt - transitionTime);
         renderSlide(dt, CS, T);
+        CameraView::replayFlight(dt - transitionTime);
     }
     if (display_slide_number)
         hud.drawSlideNumber(state.current);
     if (!offline.label.empty()) {
-        const float size = 2 * ImGui::GetFontSize();
+        const float size = 3 * ImGui::GetFontSize();
         const ImVec2 at(size * 0.5f, size * 0.5f);
         const ImVec2 box = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, offline.label.c_str());
         auto* draw = ImGui::GetForegroundDrawList();
@@ -619,6 +658,7 @@ void slope::Slideshow::stills(int count, const std::function<void(int)>& each) {
     for (int i = 0; i < count; i++) {
         spdlog::info("exporting slide {} / {}", i + 1, count);
         state.current = i;
+        state.visit++;
         if (i > 0) {
             for (auto& s : uniquePrevious(transitions[i - 1]))
                 s->disable();
@@ -634,9 +674,12 @@ void slope::Slideshow::stills(int count, const std::function<void(int)>& each) {
 void slope::Slideshow::beginChange(int i) {
     if (!initialized)
         initializeSlides();
+    CameraView::endReplay();
     // Same state as after a key press, with the previous slide up and the change not handled.
     state.current = i;
+    state.visit++;
     state.locked = true;
+    state.animated = true;
     state.done = false;
     state.backward = false;
     state.visited = i; // inner times are set per frame
@@ -654,6 +697,14 @@ void slope::Slideshow::beginChange(int i) {
     polyscope::state::userCallback = [this] { drawOffline(); };
 }
 
+void slope::Slideshow::film(TimeTypeSec start) {
+    offline.start = start;
+    offline.arrivals[(int)state.current] = start;
+    // new primitives appear at the middle of the transition
+    for (auto& p : offline.appearing)
+        offline.born[p] = start + (state.current > 0 ? transitionTime : 0);
+}
+
 void slope::Slideshow::at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run) {
     offline.dt = dt;
     offline.step = step;
@@ -667,10 +718,12 @@ void slope::Slideshow::settleChange() {
     // guarded, so it acts only when no frame was drawn during the swap window
     handleTransition();
     state.settle();
-    slides[state.current].setCam(false);
+    if (!offline.start) // in a film, a long flight continues
+        slides[state.current].setCam(false);
 }
 
 void slope::Slideshow::endOffline() {
+    CameraView::endReplay();
     polyscope::state::userCallback = nullptr;
     offline = Offline();
 }
@@ -846,6 +899,7 @@ void slope::Slideshow::handleInputs() {
 
 void slope::Slideshow::addKeyboardInputs() {
     input_manager.addInput("next slide", "right arrow", ImGuiKey_RightArrow, [this]() {
+            ShowClock::resume(); // also during a transition
             if (!state.locked && !state.isPaused()) {
                 auto& CS = slides[state.current];
                 if (CS.pause_duration > 0) {
@@ -856,6 +910,7 @@ void slope::Slideshow::addKeyboardInputs() {
             } }, false);
     input_manager.addInput("previous slide", "left arrow", ImGuiKey_LeftArrow, [this]() { previousFrame(); }, false);
     input_manager.addInput("skip to next slide without transition", "down arrow", ImGuiKey_DownArrow, [this]() { forceNextFrame(); }, false);
+    input_manager.addInput("pause/resume the animations", "space", ImGuiKey_Space, []() { ShowClock::toggle(); }, true);
 #ifdef __EMSCRIPTEN__
     input_manager.addInput("show slide goto", "Tab", ImGuiKey_Tab, [this]() { wm.Toggle(WindowType::SlideMenu); }, true);
     input_manager.addInput("show animation parameter tuner", "A", ImGuiKey_A, [this]() { wm.Toggle(WindowType::Tuner); }, true);
@@ -886,7 +941,7 @@ void slope::Slideshow::addKeyboardInputs() {
                 file_editor.jumpToCurrentFrame();
             } }, true);
     input_manager.addInput("reset timings", "R", ImGuiKey_R, [this]() { time_tracker.reset(); }, true);
-    input_manager.addInput("pause/resume the rehearsal timer", "space", ImGuiKey_Space, [this]() { time_tracker.togglePause(); }, true);
+    input_manager.addInput("pause/resume the rehearsal timer", "M", ImGuiKey_M, [this]() { time_tracker.togglePause(); }, true);
 
     input_manager.addInput("show transform guizmo editor", "T", ImGuiKey_T, true);
     input_manager.addInput("center horizontally dragged primitive", "H", ImGuiKey_H, false);

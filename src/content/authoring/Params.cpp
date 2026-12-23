@@ -121,6 +121,7 @@ int Params::read(const std::string& name, scalar* out4) {
     if (it == registry.end())
         return 0;
     const EntryPtr& e = it->second;
+    followLeader(*e);
     e->last_read = frame;
 
     if (auto p = std::dynamic_pointer_cast<Vec2Entry>(e)) {
@@ -176,6 +177,7 @@ int Params::write(const std::string& name, const scalar* in, int n) {
     }
     // a driven parameter is a used one, the Tuner shows it like a read does
     e->last_read = frame;
+    e->follows.clear();
 
     auto written = [&] { e->onWritten(); return comps; };
     if (auto p = std::dynamic_pointer_cast<Vec2Entry>(e)) {
@@ -309,6 +311,36 @@ Params::EnumParam Params::AddEnum(const std::string& name,
     return {e};
 }
 
+void Params::Follow(const std::string& name, const std::string& leader) {
+    auto from = registry.find(leader);
+    if (from == registry.end())
+        throw std::runtime_error("parameter \"" + name + "\" cannot follow \"" + leader + "\", which is not registered");
+    EntryPtr& e = registry[name];
+    if (!e) {
+        e = from->second->clone();
+        e->name = name;
+        e->last_read = -1;
+        e->vis = Visible::None;
+    }
+    e->follows = leader;
+    if (!keepEditedValue(name))
+        applyFileValue(e, name);
+}
+
+void Params::followLeader(Entry& e) {
+    if (e.follows.empty() || edited.count(e.name))
+        return;
+    auto leader = registry.find(e.follows);
+    if (leader != registry.end())
+        e.fromJson(leader->second->toJson());
+}
+
+void Params::followAgain(const std::string& name) {
+    edited.erase(name);
+    file_values.erase(name);
+    dirty.insert(name); // the file still contains the old value
+}
+
 bool Params::drive(const std::string& name, const json& value) {
     auto it = registry.find(name);
     if (it == registry.end())
@@ -321,14 +353,23 @@ bool Params::drive(const std::string& name, const json& value) {
                                  value.dump());
     }
     it->second->onWritten();
+    it->second->follows.clear();
     // a driven parameter is a used one, the Tuner shows it like a read does
     it->second->last_read = frame;
     return true;
 }
 
+bool Params::isSaved(const std::string& name) {
+    ensureLoaded();
+    return file_values.contains(name);
+}
+
 json Params::valueOf(const std::string& name) {
     auto it = registry.find(name);
-    return it == registry.end() ? json() : it->second->toJson();
+    if (it == registry.end())
+        return json();
+    followLeader(*it->second);
+    return it->second->toJson();
 }
 
 bool Params::setDefault(const std::string& name, const json& value) {
@@ -347,6 +388,7 @@ std::string Params::choice(const std::string& name) {
     if (it == registry.end()) return {};
     auto e = std::dynamic_pointer_cast<EnumEntry>(it->second);
     if (!e) return {};
+    followLeader(*e);
     e->last_read = frame;
     return e->choice();
 }
@@ -863,6 +905,14 @@ void Params::DrawPanel() {
         auto slash = name.find('/');
         std::string group = slash == std::string::npos ? "" : name.substr(0, slash);
         std::string label = slash == std::string::npos ? name : name.substr(slash + 1);
+        // group the direction of a sun with its other settings
+        if (group.empty() && std::dynamic_pointer_cast<DirEntry>(e)) {
+            const auto next = registry.lower_bound(name + "/");
+            if (next != registry.end() && next->first.starts_with(name + "/")) {
+                group = name;
+                label = "direction";
+            }
+        }
         if (group != current_group || (group.empty() && !current_group.empty())) {
             current_group = group;
             group_open = group.empty()
@@ -872,7 +922,18 @@ void Params::DrawPanel() {
         if (!group_open)
             continue;
         ImGui::PushID(name.c_str());
+        followLeader(*e);
         bool changed = e->drawUI(label.c_str());
+        if (!e->follows.empty()) {
+            ImGui::SameLine();
+            const std::string leader = e->follows.substr(0, e->follows.find('/'));
+            if (!changed && !edited.count(name))
+                ImGui::TextDisabled("as %s", leader.c_str());
+            else if (ImGui::SmallButton(("back to " + leader).c_str())) {
+                followAgain(name);
+                changed = false;
+            }
+        }
         if (auto v = std::dynamic_pointer_cast<VecEntry>(e)) {
             if (handles_on)
                 enableGizmo(name, v->value);
@@ -988,7 +1049,8 @@ void Params::HotReloadIfModified() {
                 e->fromJson(file_values[name]);
                 edited.insert(name);
                 dirty.erase(name);
-            }
+            } else if (!e->follows.empty() && !dirty.count(name))
+                edited.erase(name);
         spdlog::info("parameters reloaded from {}", file().string());
     } catch (const std::exception& e) {
         spdlog::warn("params file unavailable or invalid : {}", e.what());

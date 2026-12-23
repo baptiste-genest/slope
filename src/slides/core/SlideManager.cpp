@@ -78,14 +78,22 @@ int slope::SlideManager::getRelativeSlideNumber(Primitive* p) const {
     return p->relativeSlideIndex(slides.size() - 1);
 }
 
+// First slide, which only has the global settings.
+static slope::Slide firstSlide() {
+    slope::Slide s;
+    s.sun = s.kept_sun = slope::Sun::Default();
+    return s;
+}
+
 void slope::SlideManager::newFrame() {
     handleCenter();
-    // the background carries over until a frame names another one
-    std::optional<Color> inherited;
-    if (!slides.empty())
-        inherited = slides.back().background;
-    addSlide(Slide());
-    slides.back().background = inherited;
+    // keep the background and the sun until a frame changes them
+    Slide next = firstSlide();
+    if (!slides.empty()) {
+        next.background = slides.back().background;
+        next.sun = next.kept_sun = slides.back().kept_sun;
+    }
+    addSlide(next);
     PolyscopePrimitive::resetColorId();
     last_primitive_inserted = nullptr;
     last_screen_primitive_inserted = nullptr;
@@ -116,7 +124,7 @@ void slope::SlideManager::addToLastSlide(const PrimitiveInSlide& pis) {
 void slope::SlideManager::addToLastSlide(PrimitivePtr ptr, const StateInSlide& sis, int forced_order) {
     initialized = false;
     if (slides.empty())
-        slides.push_back(Slide());
+        slides.push_back(firstSlide());
     if (ptr->isScreenSpace()) {
         last_screen_primitive_inserted = std::static_pointer_cast<ScreenPrimitive>(ptr);
         last_screen_primitive_inserted->updateAnchor(sis.getPosition());
@@ -173,7 +181,7 @@ void slope::SlideManager::markSkippedKeyframe(const std::string& name, int slide
 
 slope::Slide& slope::SlideManager::getLastSlide() {
     if (slides.empty())
-        slides.push_back(Slide());
+        slides.push_back(firstSlide());
     return slides.back();
 }
 
@@ -287,6 +295,7 @@ slope::StateInSlide slope::transition(parameter t, const StateInSlide& sa, const
     // edited placement would drop out for the length of the transition
     St.setOffset(lerp(sa.getPosition(), sb.getPosition(), t));
     St.alpha = std::lerp(sa.getAlpha(), sb.getAlpha(), t);
+    St.shadow = std::lerp(sa.shadow, sb.shadow, t);
     St.angle = std::lerp(sa.getAngle(), sb.getAngle(), t);
     St.LocalToWorld = Transform::Interpolate(sa.getLocalToWorld(), sb.getLocalToWorld(), t);
     St.scale = std::lerp(sa.getScale(), sb.getScale(), t);

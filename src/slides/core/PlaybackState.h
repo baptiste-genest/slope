@@ -1,6 +1,6 @@
 #pragma once
 #include <optional>
-#include "libslope.h"
+#include "content/core/ShowClock.h"
 
 namespace slope {
 
@@ -10,6 +10,8 @@ struct PlaybackState {
     size_t current = 0;
     // True while the transition into the current slide is running.
     bool locked = true;
+    // True when the last slide change used a transition, even after its end.
+    bool animated = false;
     // True when the last move was backward.
     bool backward = false;
     bool done = false;
@@ -19,8 +21,10 @@ struct PlaybackState {
     TimeStamp from_action;
     // Index of the furthest slide reached, or -1.
     int visited = -1;
+    // Number of slide changes. It also increases when a slide is shown again.
+    int visit = 0;
 
-    PlaybackState() : from_action(Time::now()) {}
+    PlaybackState() : from_action(ShowClock::now()) {}
 
     // Moves to the next slide and starts its transition.
     void goForward() {
@@ -40,13 +44,15 @@ struct PlaybackState {
     // Moves to slide i with no transition.
     void jumpTo(size_t i) {
         current = i;
-        from_action = Time::now();
+        visit++;
+        animated = false;
+        from_action = ShowClock::now();
         pause_since.reset();
     }
     // Ends the transition.
     void settle() { locked = false; }
     // Pause and resume.
-    void startPause() { pause_since = Time::now(); }
+    void startPause() { pause_since = ShowClock::now(); }
     // Ends the pause.
     void stopPause() { pause_since.reset(); }
     // True while paused.
@@ -54,8 +60,10 @@ struct PlaybackState {
 
 private:
     void _resetNav(bool bwd, bool lck) {
-        from_action = Time::now();
+        visit++;
+        from_action = ShowClock::now();
         locked = lck;
+        animated = lck && !bwd;
         backward = bwd;
         done = false;
         pause_since.reset();

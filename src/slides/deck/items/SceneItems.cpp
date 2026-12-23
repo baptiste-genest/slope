@@ -68,7 +68,7 @@ std::vector<ItemSpec> sceneItemSpecs() {
     specs.push_back({
         "mesh",
         ItemSpec::Kind::Scene,
-        {"id", "at", "transform", "alpha", "smooth", "normalize", "color", "group"},
+        {"id", "at", "transform", "alpha", "smooth", "normalize", "color", "no_shadow", "group"},
         [](const json& i) {
             return "mesh:" + i["mesh"].get<std::string>() + (i.value("smooth", true) ? ":smooth" : "") + (i.value("normalize", false) ? ":norm" : "") + colorKey(i);
         },
@@ -90,7 +90,7 @@ std::vector<ItemSpec> sceneItemSpecs() {
     specs.push_back({
         "surface",
         ItemSpec::Kind::Scene,
-        {"id", "at", "transform", "alpha", "smooth", "u", "v", "resolution", "closed", "color", "group"},
+        {"id", "at", "transform", "alpha", "smooth", "u", "v", "resolution", "closed", "color", "no_shadow", "group"},
         [](const json& i) {
             auto spec = surfaceSpec(i);
             return "surface:" + spec.name + ":" + spec.fn;
@@ -106,7 +106,7 @@ std::vector<ItemSpec> sceneItemSpecs() {
     specs.push_back({
         "curve",
         ItemSpec::Kind::Scene,
-        {"id", "at", "transform", "alpha", "u", "resolution", "closed", "radius", "color", "group"},
+        {"id", "at", "transform", "alpha", "u", "resolution", "closed", "radius", "color", "no_shadow", "group"},
         [](const json& i) {
             auto spec = curveSpec(i);
             return "curve:" + spec.name + ":" + spec.fn;
@@ -123,7 +123,7 @@ std::vector<ItemSpec> sceneItemSpecs() {
     specs.push_back({
         "point",
         ItemSpec::Kind::Scene,
-        {"id", "at", "transform", "alpha", "radius", "color", "group"},
+        {"id", "at", "transform", "alpha", "radius", "color", "no_shadow", "group"},
         [](const json& i) {
             return "point:" + i["point"].dump() + ":" + std::to_string(i.value("radius", 0.05)) + colorKey(i);
         },
@@ -143,7 +143,7 @@ std::vector<ItemSpec> sceneItemSpecs() {
     specs.push_back({
         "cloud",
         ItemSpec::Kind::Scene,
-        {"id", "at", "transform", "alpha", "radius", "normalize", "color", "group"},
+        {"id", "at", "transform", "alpha", "radius", "normalize", "color", "no_shadow", "group"},
         [](const json& i) {
             return "cloud:" + i["cloud"].get<std::string>() + (i.contains("radius") ? ":radius=" + i["radius"].dump() : "") + (i.value("normalize", false) ? ":norm" : "") + colorKey(i);
         },

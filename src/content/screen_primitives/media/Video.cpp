@@ -873,7 +873,7 @@ void Video::sync(const TimeObject& t) {
     }
     if (element_ < 0)
         element_ = slope_video_open(path_.c_str(), loop_);
-    finished_ = slope_video_frame(element_, int(tex_.texture), playing_, double(speed()));
+    finished_ = slope_video_frame(element_, int(tex_.texture), playing_ && !ShowClock::paused(), double(speed()));
     return;
 #endif
     const int64_t want = wantedFrame(t);

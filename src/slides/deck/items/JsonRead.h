@@ -20,6 +20,8 @@ LiveVec readLiveVec(const json& v, const std::string& what);
 LiveScalar readLiveScalar(const json& v, const std::string& what);
 // Reads {pos, scale, axis, angle}, each one a value or a snippet name.
 LiveTransform readTransform(const json& t);
+// True when the item has this flag, a key written without a value.
+bool readFlag(const json& item, const std::string& key);
 // Reads a vector or a color with no check of the size.
 vec2 parseVec2(const json& v);
 vec parseVec3(const json& v);
