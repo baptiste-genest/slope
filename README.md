@@ -23,6 +23,7 @@ The goal is to allow researchers, teachers and geometry lovers to easily illustr
 - :fire: **Animation logic in hot-reloaded Lua snippets** :fire:, and values that you can change during the talk
 - Full control over objects and animations
 - Automatic transitions
+- Shadows in the 3D scene, with `- sun: morning` in the deck. The direction and the look of the sun are edited during the talk
 - Step by step code display
 - Plots drawn live: curves, scatters and log axes, from a file, a formula or your own data
 - Interactivity with ImGui widgets
