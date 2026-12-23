@@ -89,3 +89,9 @@ def test_export_writes_no_settings(deck, tmp_path):
     run = deck(SCRIPT, SLIDES, files=FILES, args=["--export", "--resolution", "320x180"])
     assert run.returncode == 0, run.log
     assert not (tmp_path / "imgui.ini").exists() and not (tmp_path / ".polyscope.ini").exists()
+
+
+def test_empty_shader(deck, tmp_path):
+    run = deck(SCRIPT, SLIDES, files={"broken.glsl": ""}, args=["--shot", "1", "--resolution", "320x180"])
+    assert "broken.glsl has no main() function" in run.log
+    assert "no program defined" not in run.log

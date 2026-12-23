@@ -4,6 +4,7 @@
 #include "slope.h"
 #include "content/core/TimeObject.h"
 
+#include <algorithm>
 #include <iostream>
 #include <map>
 
@@ -35,24 +36,30 @@ int main()
     static const std::map<std::string, int> kf{{"a", 2}, {"b", 3}};
     TimeObject::keyframes = &kf;
 
-    // ── the step lands at the midpoint, where the primitives are swapped ──
-    CHECK(at(3, 0.0).shownFrame() == 2);
-    CHECK(at(3, 0.25).shownFrame() == 2);
-    CHECK(at(3, 0.75).shownFrame() == 3);
-    CHECK(at(3, 1.0).shownFrame() == 3);
+    // ── the tests change at the click, for the whole transition ──────────
+    for (parameter p : {0.0, 0.25, 0.75, 1.0}) {
+        const TimeObject t = at(3, p);
+        CHECK(t.shownFrame() == 3);
+        CHECK(t.atKeyframe("b") && !t.atKeyframe("a"));
+        CHECK(t.afterKeyframe("b") && !t.beforeKeyframe("b"));
+        CHECK(t.slidesSinceKeyframe("a") == 1);
+        CHECK(!at(2, p).afterKeyframe("b") && at(2, p).beforeKeyframe("b"));
+    }
 
-    // so the slide being left still answers for the first half of the change
-    CHECK(at(3, 0.25).atKeyframe("a"));
-    CHECK(!at(3, 0.25).atKeyframe("b"));
-    CHECK(at(3, 0.25).beforeKeyframe("b"));
-    CHECK(!at(3, 0.25).afterKeyframe("b"));
-    CHECK(at(3, 0.25).slidesSinceKeyframe("a") == 0);
-
-    // and the arriving one from the midpoint on
-    CHECK(at(3, 0.75).atKeyframe("b"));
-    CHECK(at(3, 0.75).afterKeyframe("b"));
-    CHECK(!at(3, 0.75).beforeKeyframe("b"));
-    CHECK(at(3, 0.75).slidesSinceKeyframe("a") == 1);
+    // ── an animation inside a test starts without a jump ─────────────────
+    // secondsSinceKeyframe and sinceKeyframe are 0 when the test becomes true
+    {
+        const std::map<int, TimeTypeSec> times{{2, 0}, {3, 2}};
+        TimeObject::slide_times = &times;
+        for (int i = 0; i <= 10; i++) {
+            TimeObject t = at(3, i / parameter(10));
+            t.from_begin = 2 + i / TimeTypeSec(10);
+            CHECK(t.afterKeyframe("b"));
+            CHECK(std::abs(t.secondsSinceKeyframe("b") - i / TimeTypeSec(10)) < 1e-6);
+            CHECK((t.sinceKeyframe("b") == 0) == (i == 0));
+        }
+        TimeObject::slide_times = nullptr;
+    }
 
     // ── settled is unambiguous, whichever slide ──────────────────────────
     for (int n = 0; n < 5; n++)

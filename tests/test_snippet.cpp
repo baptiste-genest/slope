@@ -272,6 +272,66 @@ return function(x) return x * 5 end
     Snippet::setTime(at(0));
     CHECK_NEAR(scale(2), 10.0);   // same handle, new body
 
+    // ── the code before "return function" follows what it reads ─────────────
+    auto fn_size = Params::Add("fn/size", 1., 0., 5.);
+    rewrite(R"(
+--- by_time
+local s = t.from_begin
+return function(x) return x + s end
+
+--- by_param
+local s = param("fn/size", 1, 0, 5)
+return function(x) return x * s end
+
+--- by_section
+local s = by_value
+return function(x) return x + s end
+
+--- by_value
+return 2 * t.from_begin
+
+--- by_function
+local s = by_time(1)
+return function(x) return x + s end
+
+--- once
+local calls = 0
+return function(x) calls = calls + 1; return calls end
+)");
+    {
+        auto by = [](const char* n) { return Snippet::fn<scalar(scalar)>(n)(1); };
+        Snippet::setTime(at(1));
+        CHECK_NEAR(by("by_time"), 2.0);
+        CHECK_NEAR(by("by_param"), 1.0);
+        CHECK_NEAR(by("by_section"), 3.0);
+        CHECK_NEAR(by("by_function"), 3.0);
+        CHECK_NEAR(by("once"), 1.0);
+        fn_size.set(4.);
+        Snippet::setTime(at(2));
+        CHECK_NEAR(by("by_time"), 3.0);
+        CHECK_NEAR(by("by_param"), 4.0);
+        CHECK_NEAR(by("by_section"), 5.0);
+        CHECK_NEAR(by("by_function"), 4.0);
+        CHECK_NEAR(by("once"), 2.0);   // it read nothing, so it did not run again
+        CHECK(Snippet::ok());
+    }
+
+    // ── an animation inside a test starts without a jump ────────
+    static const std::map<std::string, int> one{{"a", 1}};
+    TimeObject::keyframes = &one;
+    rewrite(R"(
+--- inside_a_test
+if t.afterKeyframe("a") then return 1 + t.sinceKeyframe("a") end
+return 1
+)");
+    for (double p : {0., 0.25, 0.5, 0.75, 1.}) {
+        TimeObject moving = at(0, 1);
+        moving.slide_progress = p;
+        Snippet::setTime(moving);
+        CHECK_NEAR((scalar)Snippet::get("inside_a_test"), 1 + smoothstep(p));
+    }
+    TimeObject::keyframes = nullptr;
+
     // ── a dictionary holding a numeric key ──────────────────────────────────
     // reading such a key as a string would convert it in place and derail the
     // walk, which the Lua API answers with a panic, i.e. the show going down

@@ -81,3 +81,15 @@ add_executable(test_external_tools test_external_tools.cpp)
 target_link_libraries(test_external_tools PRIVATE slope)
 add_test(NAME external_tools COMMAND test_external_tools)
 set_tests_properties(external_tools PROPERTIES SKIP_RETURN_CODE 125)
+
+add_executable(test_deck_docs test_deck_docs.cpp)
+target_link_libraries(test_deck_docs PRIVATE slope)
+add_test(NAME deck_docs COMMAND test_deck_docs)
+
+add_executable(test_boards test_boards.cpp)
+target_link_libraries(test_boards PRIVATE slope)
+add_test(NAME boards_with_same_name COMMAND test_boards)
+
+add_executable(test_new_project test_new_project.cpp)
+target_link_libraries(test_new_project PRIVATE slope)
+add_test(NAME new_project COMMAND test_new_project)
