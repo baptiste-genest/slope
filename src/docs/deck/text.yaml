@@ -1,0 +1,90 @@
+title:
+  value: text
+  does: Title of the slide.
+  keys:
+    scale: number | 1.5 | Size of the text. The default is title_scale in config.
+    color: color or param | black | Color of the whole text. | colors
+  example: |
+    - title: My title
+      color: palette/title  # edit it in the Tuner
+
+latex:
+  value: latex text
+  does: Paragraph of text.
+  keys:
+    scale: number | 1 | Size of the text. The default is latex_scale in config.
+    width: number | | Width of the lines, in points. A longer line continues below.
+    color: color or param | black | Color of the whole text. | colors
+  example: |
+    - latex: Some text with $x^2$ and \textbf{bold}
+      id: intro
+      at: intro  # drag it with Ctrl + click
+    - latex: A second text, always below the first
+      below: intro
+      color: palette/note  # edit it in the Tuner
+
+formula:
+  value: latex formula
+  does: Formula, without the $ signs.
+  keys:
+    scale: number | 1 | Size of the text. The default is latex_scale in config.
+    width: number | | Width of the lines, in points. A longer line continues below.
+    color: color or param | black | Color of the whole formula. | colors
+  example: |
+    - formula: \int_0^1 f(x) \, dx
+      id: integral
+      at: integral  # drag it with Ctrl + click
+    - formula: = F(1) - F(0)
+      right_of: integral
+
+load:
+  value: key of latex.json
+  does: Text or formula stored in latex.json.
+  example: |
+    - load: my_text  # a key of latex.json
+      at: my_text
+
+code:
+  value: source file | code files
+  does: Code with colors. slope reads the file again when it changes.
+  keys:
+    lines: "[first, last] | | Shows only these lines, counted from 1."
+    region: name | | Shows only the lines between "slope:begin name" and "slope:end name".
+    language: name | | Language of the colors. The default comes from the file name.
+    font: font file | | Font of the code.
+    line_numbers: true, false or absolute | false | Shows the line numbers. With absolute, they are the line numbers of the file.
+    font_scale: number | 2.2 | Size of the text.
+    tracking: number | 1 | Space between the letters.
+    line_spacing: number | 1.15 | Space between the lines.
+    padding: pixels | 12 | Space around the code.
+    dim: 0 to 1 | 0.35 | Opacity of the lines without focus.
+    reveal: START, END, line or label | | Shows the code up to this line.
+    focus: "[first, last] or region | | Dims the other lines. Without a value, it shows all the lines."
+  example: |
+    - code: main.cpp
+      id: source
+      at: source
+      line_numbers: true
+    - step
+    - set: source
+      focus: loop  # from "slope:begin loop" to "slope:end loop"
+    - step
+    - set: source
+      focus:  # shows all the lines again
+
+algo:
+  value: algorithm file, .tex | tex files
+  does: Algorithm in pseudocode.
+  keys:
+    scale: number | 1 | Size of the text.
+    width: number | | Width of the lines, in points.
+    dim: 0 to 1 | 0.35 | Opacity of the lines without focus.
+    reveal: START, END, line or label | | Shows the algorithm up to this line.
+    focus: "[first, last] or label | | Dims the other lines. Without a value, it shows all the lines."
+  example: |
+    - algo: method.tex
+      id: method
+      at: method
+    - step
+    - set: method
+      focus: [3, 5]  # dims the other lines

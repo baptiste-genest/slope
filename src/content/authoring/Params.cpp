@@ -105,6 +105,13 @@ void Params::applyFileValue(const EntryPtr& e, const std::string& name) {
 }
 
 // Stamps last_read like a handle would, so the Tuner still shows it as used.
+std::vector<std::string> Params::names() {
+    std::vector<std::string> out;
+    for (const auto& [name, entry] : registry)
+        out.push_back(name);
+    return out;
+}
+
 int Params::components(const std::string& name) {
     auto it = registry.find(name);
     if (it == registry.end())

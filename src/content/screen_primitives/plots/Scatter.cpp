@@ -8,6 +8,7 @@ ScatterPtr Scatter::make(const std::string& name, const BoardRef& board) {
     auto s = NewPrimitive<Scatter>();
     s->name = name;
     s->board = board.name;
+    s->cached = board.board;
     s->settings.owner = name;
     s->default_ink = nextInk(s->board);
     registerLegendEntry(s->board, std::weak_ptr<Legendable>(s));
@@ -40,6 +41,8 @@ const std::vector<std::string>& Scatter::settingNames() {
     static const std::vector<std::string> all = {"color", "size", "reveal"};
     return all;
 }
+
+void Scatter::setBoard(const BoardPtr& b) { cached = b; }
 
 BoardPtr Scatter::owner() const {
     if (auto b = cached.lock()) return b;

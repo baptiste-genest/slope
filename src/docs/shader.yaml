@@ -1,0 +1,86 @@
+# texts of the panel for a shader file
+Inputs:
+  out vec4 fragColor: Write the color of the pixel here.
+  vec2 iResolution: Size of the image, in pixels.
+  float iAspect: Width divided by height.
+  float iTime: Seconds since the shader appeared.
+  float iTimeDelta: Seconds since the last image.
+  int iFrame: Number of times the shader ran.
+  vec4 iMouse: Mouse in pixels. xy is its place, zw is the last click.
+  vec2 iMouseNorm: Mouse from 0 to 1, with y up.
+  float iHovered: 1 when the mouse is on the shader.
+  vec4 iDate: Year, month, day, and seconds since midnight.
+  vec4 iBackground: Background color of the slide.
+  uniform sampler2D name: An image that "textures" gives in the deck. Write this line yourself.
+  uniform vec2 name_size: Size of this image, in pixels. Write this line yourself.
+  sampler2D iChannel0..3: Images that the C++ code gives.
+  vec3 iChannelResolution[4]: Sizes of these images, in pixels.
+
+Coordinates:
+  vec2 iUV(): From 0 to 1, with y up.
+  vec2 iUVc(): Zero at the center. y goes from -1 to 1.
+  vec2 iWorld(): Place of the pixel in the world given by "view" in the deck.
+  float iPixel(): Size of a pixel in this world.
+  vec2 iPixelXY(): Size of a pixel in this world, for x and for y.
+
+Slide time:
+  float from_begin: Seconds since the start of the talk.
+  float from_action: Seconds since the last slide change.
+  float slide_progress: Goes from 0 to 1 during a slide change.
+  float transition_parameter: Goes from 0 to 1 when this shader appears or disappears.
+  int absolute_frame_number: Number of the current slide, from 0.
+  int relative_frame_number: Number of slides since the shader appeared.
+  float slidePosition(): Number of the slide. It changes smoothly during a slide change.
+
+Smooth keyframes:
+  about: Prefer these functions. They change during the transition between two slides, so nothing jumps. Give them to mix(), or multiply by them.
+  float sinceKeyframe("name"): Goes from 0 to 1 at this keyframe, and stays at 1.
+  float duringKeyframe("name"): 1 on the slide of this keyframe, 0 on the others.
+  float duringKeyframe("from", "to"): 1 from the first keyframe to the second, 0 on the other slides.
+  float duringKeyframe("name", true): Two keyframes are never mixed. The first value reaches 0 before the second one starts.
+  float secondsSinceKeyframe("name"): Seconds since this keyframe, 0 before it. Use it as a clock.
+  example: |
+    #include <colormap.glsl>
+
+    void main() {
+        // closer on the slide of the keyframe "zoom"
+        float scale = mix(10.0, 3.0, duringKeyframe("zoom"));
+        float wave = 0.5 + 0.5 * sin(scale * length(iUVc()) - iTime);
+        // gray, then in color from the keyframe "color"
+        float colored = sinceKeyframe("color");
+        vec3 color = mix(vec3(wave), viridis(wave), colored);
+        fragColor = vec4(color, 1.0);
+    }
+
+True or false at a keyframe:
+  about: These values change at once, when you go to the slide. Use them only for something with no value in between, such as a number of steps or the start of a simulation.
+  bool afterKeyframe("name"): True from this keyframe to the end.
+  bool beforeKeyframe("name"): True before this keyframe.
+  bool atKeyframe("name"): True on the slide of this keyframe only.
+  int slidesSinceKeyframe("name"): Number of slides since this keyframe.
+  example: |
+    // a sum of waves, with more waves from the keyframe "detailed"
+    void main() {
+        int count = afterKeyframe("detailed") ? 8 : 2;
+        float x = 3.0 * iUVc().x, sum = 0.0;
+        for (int i = 0; i < count; i++) {
+            float k = float(2 * i + 1);
+            sum += sin(k * x) / k;
+        }
+        fragColor = vec4(vec3(0.5 + 0.5 * sum), 1.0);
+    }
+
+example: |
+  #include <colormap.glsl>
+  #include <slide.glsl>
+
+  uniform float speed;  // from "uniforms" in the deck
+
+  void main() {
+      vec2 p = iUVc();
+      float wave = 0.5 + 0.5 * sin(10.0 * length(p) - speed * iTime);
+      vec3 color = viridis(wave);
+      // black and white before the keyframe "color"
+      color = mix(vec3(wave), color, sinceKeyframe("color"));
+      fragColor = vec4(color, 1.0) * slideAlpha();
+  }

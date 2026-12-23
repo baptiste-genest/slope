@@ -1,0 +1,19 @@
+# C++ code shown under "object"
+example: |
+  auto bunny = Mesh::Add("bunny.obj");
+  bunny->normalize();
+  const vecs rest = bunny->getVertices();
+  // edit it in the Tuner
+  auto size = Params::Add("bunny/size", 0.1, 0, 1);
+
+  // called at every frame
+  bunny->updater = [=](TimeObject t) {
+      // goes from 0 to 1 at the keyframe "wave"
+      scalar a = size * t.sinceKeyframe("wave");
+      vecs V = rest;
+      for (vec& v : V)
+          v(2) += a * std::sin(5 * v(0) + t.inner_time);
+      bunny->updateMesh(V);
+  };
+  // press T to move it
+  deck.registerObject("bunny", bunny->at("bunny"));

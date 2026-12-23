@@ -20,6 +20,7 @@
 #include "slope.h"
 #include "content/config/ReloadErrors.h"
 #include "slides/ui/FileEditor.h"
+#include "slides/ui/NewProject.h"
 
 #include <polyscope/curve_network.h>
 #include <polyscope/point_cloud.h>
@@ -662,6 +663,7 @@ NB_MODULE(_slope, m) {
         };
         pick(Options::ShaderPath, "SLOPE_SHADER_PATH", "shaders");
         pick(Options::QueryPath, "SLOPE_QUERY_PATH", "queries");
+        pick(Options::DocPath, "SLOPE_DOC_PATH", "docs");
     }, "dir"_a);
 
     // polyscope's own message does not say what to call
@@ -1312,12 +1314,24 @@ NB_MODULE(_slope, m) {
             // a script's folder is its project, else the working directory (python -c, Jupyter)
             const path arg0 = std::filesystem::absolute(argv_storage[0]);
             const std::string a0 = arg0.string();
-            const bool from_script = arg0.extension() == ".py" && std::filesystem::exists(arg0) &&
+            std::error_code ec;
+            const path package = path(nb::cast<std::string>(nb::module_::import_("slope").attr("__file__"))).parent_path();
+            const bool from_module = std::filesystem::equivalent(arg0, package / "__main__.py", ec);
+            const bool from_script = !from_module && arg0.extension() == ".py" && std::filesystem::exists(arg0) &&
                                      a0.find("site-packages") == std::string::npos && a0.find("dist-packages") == std::string::npos;
             if (std::find(argv_storage.begin(), argv_storage.end(), "--project_path") == argv_storage.end()) {
                 argv_storage.push_back("--project_path");
                 argv_storage.push_back(from_script ? arg0.parent_path().string() : std::filesystem::current_path().string());
             }
+            NewProject::Args launcher;
+            if (from_script)
+                launcher = {nb::cast<std::string>(nb::module_::import_("sys").attr("executable")), a0};
+            if (from_module) {
+                launcher = {nb::cast<std::string>(nb::module_::import_("sys").attr("executable")), "-m", "slope"};
+                // no program file, so the cache goes in the project
+                argv_storage[0] = "";
+            }
+            NewProject::setLauncher(launcher);
             argv_pointers.clear();
             for (auto& a : argv_storage)
                 argv_pointers.push_back(a.data());

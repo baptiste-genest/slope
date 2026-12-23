@@ -47,6 +47,11 @@ public:
     std::string name;
     Settings settings;
 
+    // The board where it is drawn. Null when there is no board with this name.
+    BoardPtr owner() const;
+    // Changes the board. The deck calls it at every build, because several boards can have the same name.
+    void setBoard(const BoardPtr& b);
+
     // True, because it goes to a corner of its board and not where a slide would put it.
     bool placesItself() const override { return true; }
     // Size in pixels.
@@ -57,8 +62,6 @@ public:
     void playOutro(const TimeObject& t, const StateInSlide& sis) override;
 
 private:
-    // The board of this legend, looked up on first use.
-    BoardPtr owner() const;
     // Draws the box and its entries. `appeared` is the progress of the appearance.
     void paint(const TimeObject& t, const StateInSlide& sis, float appeared);
 

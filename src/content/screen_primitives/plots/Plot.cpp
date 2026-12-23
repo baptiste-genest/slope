@@ -55,6 +55,13 @@ const std::vector<std::string>& Plot::settingNames() {
     return all;
 }
 
+void Plot::setBoard(const BoardPtr& b) {
+    if (cached.lock() == b) return;
+    cached = b;
+    // the new board can have another resolution
+    sized = false;
+}
+
 BoardPtr Plot::owner() const {
     if (auto p = cached.lock()) return p;
     auto p = Board::find(board);
@@ -72,6 +79,7 @@ PlotPtr Plot::make(const std::string& name, const BoardRef& board) {
     auto c = NewPrimitive<Plot>();
     c->name = name;
     c->board = board.name;
+    c->cached = board.board;
     if (const path f = shaderFileFor(name, kPlotSource); !f.empty())
         c->setFragmentFile(f);
     else
@@ -120,7 +128,7 @@ PlotPtr Plot::Add(const std::string& name, BoardRef board,
     for (std::size_t i = 0; i < values.size(); i++)
         pts.push_back(vec2(span(0) + (span(1) - span(0)) * scalar(i) / std::max<scalar>(1, scalar(values.size() - 1)),
                            values[i]));
-    return Add(name, board.name, pts);
+    return Add(name, board, pts);
 }
 
 PlotPtr Plot::Add(const std::string& name, BoardRef board, const path& csv) {

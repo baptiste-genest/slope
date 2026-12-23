@@ -4,6 +4,7 @@
 #include "content/screen_primitives/plots/Scatter.h"
 #include "content/screen_primitives/plots/Legend.h"
 #include <algorithm>
+#include <map>
 
 namespace slope {
 
@@ -13,6 +14,12 @@ namespace {
 std::string& lastBoard() {
     static std::string name;
     return name;
+}
+
+// Boards by name. Each one replaces the previous board with the same name, so a plot finds the one above it.
+std::map<std::string, std::weak_ptr<Board>>& boardsAbove() {
+    static std::map<std::string, std::weak_ptr<Board>> b;
+    return b;
 }
 
 std::string boardOf(const json& item, const char* type = "plot") {
@@ -118,20 +125,24 @@ PlotPtr makePlot(const json& item) {
 // each publishes under its own name, so one walk of the item serves all
 bool applyFigureSettings(const PrimitivePtr& prim, const json& item) {
     if (auto b = std::dynamic_pointer_cast<Board>(prim)) {
+        boardsAbove()[b->name] = b;
         applySettings(b->settings, Board::settingNames(), item);
         return true;
     }
     if (auto p = std::dynamic_pointer_cast<Plot>(prim)) {
+        p->setBoard(boardsAbove()[boardOf(item)].lock());
         applySettings(p->settings, Plot::settingNames(), item);
         if (item.contains("caption")) p->caption = item["caption"].get<std::string>();
         return true;
     }
     if (auto p = std::dynamic_pointer_cast<Scatter>(prim)) {
+        p->setBoard(boardsAbove()[boardOf(item, "scatter")].lock());
         applySettings(p->settings, Scatter::settingNames(), item);
         if (item.contains("caption")) p->caption = item["caption"].get<std::string>();
         return true;
     }
     if (auto p = std::dynamic_pointer_cast<Legend>(prim)) {
+        p->setBoard(boardsAbove()[item["legend"].get<std::string>()].lock());
         applySettings(p->settings, Legend::settingNames(), item);
         return true;
     }

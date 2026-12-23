@@ -11,7 +11,7 @@ namespace slope {
  * the same arguments.
  *
  *   C++    t.duringKeyframe("a")        this struct
- *   Lua    t:duringKeyframe("a")        the bindings in Snippet.cpp
+ *   Lua    t.duringKeyframe("a")        the bindings in Snippet.cpp
  *   GLSL   duringKeyframe("a")          the prelude in Shader.cpp
  *
  * GLSL has no string type, so a keyframe name there is substituted for its
@@ -44,7 +44,7 @@ struct TimeObject {
     // First slide shown once the keyframe is reached, negative for an unknown name.
     static constexpr int firstSlide(int k) { return isSkipped(k) ? -3 - k : k; }
 
-    // Slide used by the boolean queries below, which changes at the middle of a transition.
+    // Slide used by the queries below. It changes when the transition starts, like the smooth functions.
     int shownFrame() const;
 
     // True from the keyframe onward.

@@ -4,6 +4,7 @@
 #include "content/config/io.h"
 #include "math/kernels.h"
 
+#include <utility>
 #include <spdlog/spdlog.h>
 #include <fstream>
 #include <sstream>
@@ -76,6 +77,11 @@ struct Section {
     int ref = LUA_NOREF;      // the chunk
     int call_ref = LUA_NOREF; // its return value, when that is a function
     std::vector<std::string> keys;
+    // What the code before "return function" read, and its state at that time.
+    Snippet::Deps deps;
+    long deps_state = 0;
+    // Counts the functions returned, for the sections that read this one.
+    long call_gen = 0;
     long last_frame = -1;
     bool running = false;
     bool failed = false;
@@ -341,14 +347,13 @@ int env_index(lua_State* s) {
         // can be seen, and reading it at all makes the caller time dependent
         if (std::strcmp(key, "t") == 0)
             record.time = true;
-        else
-            record.names.insert(key);
     }
 
     lua_pushvalue(s, 2);
     lua_rawget(s, lua_upvalueindex(1));
     if (!lua_isnil(s, -1)) return 1;
     lua_pop(s, 1);
+    if (recording) record.names.insert(key);
 
     std::string name = key;
     if (vars.count(name) || derivations.count(name)) {
@@ -396,12 +401,24 @@ bool evaluateSection(Section* s) {
     s->running = true;
     s->last_frame = frame_counter;
 
+    // the section runs again only when a value that it read has changed
+    if (s->call_ref != LUA_NOREF && !s->failed && !s->deps.time && Snippet::stateOf(s->deps) == s->deps_state) {
+        s->running = false;
+        return true;
+    }
+
+    // the sections that read this one record its name, not what it reads
+    const bool outer_recording = std::exchange(recording, true);
+    Snippet::Deps outer_record = std::exchange(record, {});
+
     const int base = lua_gettop(L);
     lua_rawgeti(L, LUA_REGISTRYINDEX, s->ref);
     Section* outer = running;
     running = s;
     const int rc = lua_pcall(L, 0, LUA_MULTRET, 0);
     running = outer;
+    s->deps = std::exchange(record, std::move(outer_record));
+    recording = outer_recording;
     if (rc != 0) {
         reportOnce(s, std::string(lua_tostring(L, -1) ? lua_tostring(L, -1) : "error"));
         lua_settop(L, base);
@@ -413,9 +430,10 @@ bool evaluateSection(Section* s) {
     s->failed = false;
     const int nres = lua_gettop(L) - base;
     if (nres == 1 && lua_isfunction(L, -1)) {
-        // a callable section, keep the closure, it reads the world at call time
         if (s->call_ref != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, s->call_ref);
         s->call_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        s->call_gen++;
+        s->deps_state = Snippet::stateOf(s->deps);
     } else if (nres == 1 && lua_istable(L, -1) && lua_objlen(L, -1) == 0) {
         // a dictionary, one variable per key
         s->keys.clear();
@@ -721,7 +739,7 @@ void checkKeyframe(lua_State* s, const char* n) {
 // the name ends the arguments, whether called t:f("a") or t.f("a")
 const char* keyframeArg(lua_State* s) {
     if (lua_type(s, lua_gettop(s)) != LUA_TSTRING)
-        raise(s, "a keyframe name is expected, as in t:afterKeyframe(\"name\")");
+        raise(s, "a keyframe name is expected, as in t.afterKeyframe(\"name\")");
     const char* n = lua_tostring(s, lua_gettop(s));
     checkKeyframe(s, n);
     return n;
@@ -750,16 +768,15 @@ int l_secondsSinceKeyframe(lua_State* s) {
     return 1;
 }
 
-// t:duringKeyframe("a"), the same with ("a", "b"), and either with a trailing
+// t.duringKeyframe("a"), the same with ("a", "b"), and either with a trailing
 // true for windows that must not overlap. Like its neighbours it takes the
-// dotted call too, so the names are found from the first string argument
-// rather than from a fixed index the `t` of a method call would shift.
+// call with a colon too. Such a call adds `t` first, so the names start at the first string.
 int l_duringKeyframe(lua_State* s) {
     const int top = lua_gettop(s);
     int i = 1;
     while (i <= top && lua_type(s, i) != LUA_TSTRING)
         i++;
-    if (i > top) return raise(s, "a keyframe name is expected, as in t:sinceKeyframe(\"name\")");
+    if (i > top) return raise(s, "a keyframe name is expected, as in t.sinceKeyframe(\"name\")");
     const char* a = lua_tostring(s, i);
     const char* b = (i + 1 <= top && lua_type(s, i + 1) == LUA_TSTRING)
                         ? lua_tostring(s, i + 1)
@@ -773,14 +790,13 @@ int l_duringKeyframe(lua_State* s) {
     return 1;
 }
 
-// t:sinceKeyframe("a"), with an optional trailing true for a steeper rise.
-// Same shape as t:duringKeyframe with one name, minus the fall.
+// t.sinceKeyframe("a"), with an optional true at the end, as in t.duringKeyframe.
 int l_sinceKeyframe(lua_State* s) {
     const int top = lua_gettop(s);
     int i = 1;
     while (i <= top && lua_type(s, i) != LUA_TSTRING)
         i++;
-    if (i > top) return raise(s, "a keyframe name is expected, as in t:sinceKeyframe(\"name\")");
+    if (i > top) return raise(s, "a keyframe name is expected, as in t.sinceKeyframe(\"name\")");
     const char* a = lua_tostring(s, i);
     checkKeyframe(s, a);
     const bool seq = lua_isboolean(s, i + 1) && lua_toboolean(s, i + 1);
@@ -804,6 +820,7 @@ int l_slidesSinceKeyframe(lua_State* s) {
 // value. Reading one that already exists needs no call, the bare name works.
 int l_param(lua_State* s) {
     const char* k = luaL_checkstring(s, 1);
+    if (recording) record.names.insert(k);
     if (int c = Params::components(k); c > 1)
         return raise(s, "param(\"%s\") is a number, but \"%s\" is already a parameter of "
                         "%d components",
@@ -1249,6 +1266,11 @@ long Snippet::stateOf(const Deps& d) {
         if (int n_comp = Params::read(n, v); n_comp > 0)
             for (int i = 0; i < n_comp; i++)
                 h = h * 31 + (long)std::llround(v[i] * 1e6);
+        // a function changes when its section runs again
+        if (auto it = sections.find(n); it != sections.end() && it->second->call_ref != LUA_NOREF) {
+            evaluateSection(it->second.get());
+            h = h * 31 + it->second->call_gen;
+        }
     }
     return h;
 }
@@ -1403,7 +1425,10 @@ bool Snippet::invoke(const CallPtr& c, const scalar* in, const int* sizes,
     ensureDiscovered();
     if (c->failed_frame == frame_counter) return false; // latched, broken is fast
 
-    if (c->ref == LUA_NOREF) {
+    if (recording) record.names.insert(c->name);
+
+    // the section may have to run again, see evaluateSection
+    if (c->ref == LUA_NOREF || (c->sec->last_frame != frame_counter && !c->sec->running)) {
         Section* s = sectionOf(c->name);
         if (!s || !evaluateSection(s) || s->call_ref == LUA_NOREF) {
             c->failed_frame = frame_counter;

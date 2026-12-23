@@ -1,0 +1,95 @@
+board:
+  value: a new name
+  does: Axes and grid of a figure. Write its plots after it. You can also edit its settings in the Tuner.
+  keys:
+    resolution: "[width, height] | [1100, 620] | Size of the figure, in pixels."
+    xrange: "[min, max] | [-1, 1] | Range of the x axis."
+    yrange: "[min, max] | [-1, 1] | Range of the y axis."
+    xscale: linear or log | linear | Scale of the x axis.
+    yscale: linear or log | linear | Scale of the y axis.
+    xstep: number | 0 | Distance between two numbers of the x axis. With 0, it is automatic.
+    ystep: number | 0 | Distance between two numbers of the y axis. With 0, it is automatic.
+    tick_font: latex or text | latex | Font of the numbers.
+    tick_size: number | 0.4 | Size of the numbers.
+    xticks: bottom, top or none | bottom | Side of the numbers of the x axis.
+    yticks: left, right or none | left | Side of the numbers of the y axis.
+    show_grid: true or false | true | Shows the grid.
+    show_axes: true or false | true | Shows the lines x = 0 and y = 0.
+    show_frame: true or false | true | Shows the border.
+    background: color | white | Color behind the figure.
+    grid: color | | Color of the grid.
+    axis: color | | Color of the axes and the numbers.
+    line_width: pixels | 1.8 | Width of the axes and the border.
+  example: |
+    - board: error
+      at: error
+      xrange: [0, 10]
+      yrange: [0.01, 1]
+      yscale: log
+    - plot: ours
+      data: ours.csv
+      caption: Our method
+    - legend: error
+
+plot:
+  value: a new name
+  does: Curve in the board above. It needs data, snippet, values or points. You can also edit its color and width in the Tuner.
+  keys:
+    board: name | | Board of the curve. The default is the last one. | boards
+    data: csv file | | Reads the points from a file. | csv files
+    snippet: function | | Draws y = f(x) from a snippet. | snippets
+    values: list | | Heights of the points, evenly spaced over span.
+    points: list of [x, y] | | Points of the curve.
+    span: "[min, max] | [0, 1] | Range of x for values."
+    caption: latex text | | Name in the legend.
+    color: color | | Color of the curve. Each curve has another default color. | colors
+    width: pixels | 3 | Width of the curve.
+    reveal: 0 to 1 | 1 | Part of the curve that is drawn.
+  example: |
+    - plot: ours
+      data: ours.csv
+      caption: Our method
+    - plot: model
+      snippet: model  # draws y = f(x)
+      caption: Model
+    - plot: others
+      values: [0.9, 0.5, 0.2]
+      span: [0, 10]  # x of the first and last values
+      caption: Others
+
+scatter:
+  value: a new name
+  does: Points in the board above. It needs data, values or points. You can also edit their color and size in the Tuner.
+  keys:
+    board: name | | Board of the points. The default is the last one. | boards
+    data: csv file | | Reads the points from a file. | csv files
+    values: list | | Heights of the points, evenly spaced over span.
+    points: list of [x, y] | | Places of the points.
+    span: "[min, max] | [0, 1] | Range of x for values."
+    caption: latex text | | Name in the legend.
+    color: color | | Color of the points. Each scatter has another default color. | colors
+    size: pixels | 5 | Size of a point.
+    reveal: 0 to 1 | 1 | Part of the points that is drawn.
+  example: |
+    - scatter: samples
+      data: samples.csv
+      caption: Samples
+    - scatter: outliers
+      points: [[2, 0.8], [7, 0.9]]
+      size: 8
+      caption: Outliers
+
+legend:
+  value: name of a board | boards
+  does: Names of the curves of a board. Each name is the caption of a plot.
+  keys:
+    corner: top_right, top_left, bottom_right or bottom_left | top_right | Corner of the board.
+    text_size: number | 0.4 | Size of the text.
+    swatch: pixels | 46 | Length of the line next to a name.
+    padding: pixels | 12 | Space around the names.
+    background: color | | Color behind the names.
+    border: color | | Color of the border.
+    text: color | | Color of the text.
+  example: |
+    - legend: error  # name of the board
+      corner: bottom_left

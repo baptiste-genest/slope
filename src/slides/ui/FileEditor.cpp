@@ -34,6 +34,12 @@ constexpr float kBasePx = 16.f; // editor font size at text_scale 1
 constexpr float kTipsWidth = 380.f;
 constexpr int kBgAlpha = 235; // the slide stays faintly visible behind the text
 
+// A background color with this opacity.
+ImU32 seen(ImVec4 c) {
+    c.w = kBgAlpha / 255.f;
+    return ImGui::ColorConvertFloat4ToU32(c);
+}
+
 std::vector<std::filesystem::path>& extras() {
     static std::vector<std::filesystem::path> v;
     return v;
@@ -200,6 +206,8 @@ void FileEditor::loadFromDisk() {
     indent_pending = false;
     pending_insert.clear();
     comment_pending = false;
+    pending_edit.reset();
+    cursor = 0;
     jump_to = -1;
     scroll_line = -1;
     hl_hash = 0;
@@ -233,27 +241,22 @@ bool FileEditor::changedOnDisk() const {
     return !ec && t != disk_mtime;
 }
 
-// Dracula palette for the editor. The CodeStyle of Code is tuned for a light slide,
-// so its colors would disappear on the dark background of the editor.
+// The CodeStyle of Code is chosen for a slide, so the editor has its own colors.
 const CodeStyle& FileEditor::editorStyle() {
-    static const CodeStyle s = [] {
-        auto hex = [](int r, int g, int b) {
-            return Color(r / 255.f, g / 255.f, b / 255.f);
-        };
-        CodeStyle c;
-        c.text = hex(0xF8, 0xF8, 0xF2);     // foreground
-        c.keyword = hex(0xFF, 0x79, 0xC6);  // pink
-        c.type = hex(0x8B, 0xE9, 0xFD);     // cyan
-        c.comment = hex(0x82, 0x8F, 0xBE);  // muted blue, lifted off Dracula's #6272A4
-        c.literal = hex(0xF1, 0xFA, 0x8C);  // yellow (strings)
-        c.preproc = hex(0xFF, 0x79, 0xC6);  // pink
-        c.function = hex(0x50, 0xFA, 0x7B); // green
-        c.constant = hex(0xBD, 0x93, 0xF9); // purple (numbers, constants)
-        c.variable = hex(0xF8, 0xF8, 0xF2); // foreground
-        c.op = hex(0xFF, 0x79, 0xC6);       // pink
+    static CodeStyle c;
+    static int palette = -1;
+    if (palette == theme::selected())
         return c;
-    }();
-    return s;
+    palette = theme::selected();
+    auto color = [](const ImVec4& v) { return Color(v.x, v.y, v.z); };
+    c.text = c.variable = color(theme::Text);
+    c.keyword = c.preproc = c.op = color(theme::Pink);
+    c.type = color(theme::Cyan);
+    c.comment = color(theme::Comment);
+    c.literal = color(theme::Yellow);
+    c.function = color(theme::Green);
+    c.constant = color(theme::Purple);
+    return c;
 }
 
 void FileEditor::rehighlight() {
@@ -261,7 +264,8 @@ void FileEditor::rehighlight() {
         runs.clear();
         return;
     }
-    std::size_t h = std::hash<std::string>{}(buffer);
+    // the palette is in the hash, because the runs keep their colors
+    std::size_t h = std::hash<std::string>{}(buffer) + std::size_t(theme::selected());
     if (h == hl_hash) return;
     hl_hash = h;
     runs = Code::HighlightRuns(buffer, CodeLanguage::ForName(language), editorStyle());
@@ -326,7 +330,7 @@ void FileEditor::drawPendingPopup() {
     case Pending::Switch:
         ImGui::Text("%s has unsaved changes.", name.c_str());
         if (changedOnDisk())
-            ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.f, 1.f), "It also changed on disk; saving overwrites that.");
+            ImGui::TextColored(theme::Cyan, "The file also changed on the disk. If you save, that change is lost.");
         if (ImGui::Button("Save")) {
             if (saveToDisk()) openFile(pending_file);
             done();
@@ -543,7 +547,9 @@ bool FileEditor::createFile() {
     std::error_code ec;
     fs::create_directories(current.parent_path(), ec);
     std::string ext = current.extension().string();
-    const std::string starter = ext == ".frag"   ? "void main() {\n    fragColor = vec4(0.0);\n}\n"
+    // the smallest shader that shows something
+    const bool shader = ext == ".glsl" || ext == ".frag" || ext == ".fs";
+    const std::string starter = shader           ? "void main() {\n    fragColor = vec4(iUV(), 0.0, 1.0);\n}\n"
                                 : ext == ".json" ? "{}\n"
                                                  : "";
     {
@@ -607,6 +613,14 @@ int FileEditor::inputCallback(ImGuiInputTextCallbackData* data) {
             self->comment_pending = false;
             self->toggleComment(data);
         }
+        if (self->pending_edit) {
+            const DeckText::Edit e = *self->pending_edit;
+            self->pending_edit.reset();
+            const int begin = std::min(int(e.begin), data->BufTextLen), end = std::min(int(e.end), data->BufTextLen);
+            data->DeleteChars(begin, end - begin);
+            data->InsertChars(begin, e.text.c_str());
+            data->CursorPos = data->SelectionStart = data->SelectionEnd = begin + int(e.text.size());
+        }
         if (self->jump_to >= 0) {
             data->CursorPos = data->SelectionStart = data->SelectionEnd = std::min(self->jump_to, data->BufTextLen);
             int line = 0;
@@ -638,6 +652,7 @@ int FileEditor::inputCallback(ImGuiInputTextCallbackData* data) {
             data->CursorPos = data->SelectionStart = data->SelectionEnd = at + int(self->pending_insert.size());
             self->pending_insert.clear();
         }
+        self->cursor = size_t(data->CursorPos);
         break;
     default:
         break;
@@ -708,6 +723,8 @@ void FileEditor::draw(WindowManager& wm) {
 
     bool open = true;
     ImGui::SetNextWindowSize(ImVec2(900, 560), ImGuiCond_FirstUseEver);
+    static const bool loaded = (theme::load(), true);
+    (void)loaded;
     theme::push(kBgAlpha / 255.f);
     const bool visible = ImGui::Begin("Hot-reload files (E)", &open);
     if (!visible) {
@@ -733,7 +750,7 @@ void FileEditor::draw(WindowManager& wm) {
         const bool broken = errors.count(p) > 0;
         const bool absent = missing.count(p) > 0;
         if (broken || absent)
-            ImGui::PushStyleColor(ImGuiCol_Text, broken ? ImVec4(1.f, 0.4f, 0.35f, 1.f)
+            ImGui::PushStyleColor(ImGuiCol_Text, broken ? theme::Red
                                                         : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         if (ImGui::Selectable(shortName(p).c_str(), sel))
             requestOpen(p);
@@ -808,7 +825,7 @@ void FileEditor::draw(WindowManager& wm) {
         if (ImGui::Button("Create file"))
             createFile();
         if (!save_error.empty())
-            ImGui::TextColored(ImVec4(1.f, 0.3f, 0.3f, 1.f), "%s", save_error.c_str());
+            ImGui::TextColored(theme::Red, "%s", save_error.c_str());
     } else {
         // A clean buffer follows the disk. A buffer with edits is flagged instead.
         bool stale = changedOnDisk();
@@ -820,9 +837,9 @@ void FileEditor::draw(WindowManager& wm) {
         ImGui::TextUnformatted(current.filename().string().c_str());
         ImGui::SameLine();
         if (dirty && stale)
-            ImGui::TextColored(ImVec4(1.f, 0.4f, 0.3f, 1.f), "[modified, also changed on disk]");
+            ImGui::TextColored(theme::Red, "[modified, also changed on disk]");
         else if (dirty)
-            ImGui::TextColored(ImVec4(1.f, 0.7f, 0.2f, 1.f), "[modified]");
+            ImGui::TextColored(theme::Orange, "[modified]");
 
         // only when focused, Ctrl+S on the slide saves labels and params
         const bool ctrl_s = win_focused && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false);
@@ -833,15 +850,17 @@ void FileEditor::draw(WindowManager& wm) {
                 saveToDisk();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Reload from disk")) {
+        if (ImGui::Button("Reload")) {
             if (dirty)
                 pending = Pending::Reload;
             else
                 loadFromDisk();
         }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Reads the file again from the disk");
         if (load_failed) {
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.f, 0.3f, 0.3f, 1.f), "could not read file");
+            ImGui::TextColored(theme::Red, "could not read file");
         }
 
         ImGui::SameLine();
@@ -851,7 +870,7 @@ void FileEditor::draw(WindowManager& wm) {
             ImGui::TextDisabled("%s", language.c_str());
 
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(140);
+        ImGui::SetNextItemWidth(80);
         // quarter steps, so only a handful of sizes get baked
         if (ImGui::SliderFloat("size", &text_scale, 0.75f, 3.0f, "%.2fx"))
             text_scale = std::round(text_scale * 4.f) / 4.f;
@@ -861,15 +880,29 @@ void FileEditor::draw(WindowManager& wm) {
             ImGui::Checkbox("documentation", &show_tips);
         }
 
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120);
+        int palette = theme::selected();
+        if (ImGui::BeginCombo("##palette", theme::palettes()[palette].c_str())) {
+            for (int i = 0; i < int(theme::palettes().size()); i++)
+                if (ImGui::Selectable(theme::palettes()[i].c_str(), i == palette))
+                    palette = i;
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Colors of the editor and of the documentation");
+        if (palette != theme::selected())
+            theme::select(palette);
+
         if (!save_error.empty())
-            ImGui::TextColored(ImVec4(1.f, 0.3f, 0.3f, 1.f), "%s", save_error.c_str());
+            ImGui::TextColored(theme::Red, "%s", save_error.c_str());
 
         // what the last reload of this file said, at most 8 lines before it scrolls
         if (auto it = errors.find(current); it != errors.end()) {
             const int n = 1 + int(std::count(it->second.begin(), it->second.end(), '\n'));
             const float h = float(std::min(n, 8)) * ImGui::GetTextLineHeightWithSpacing() + 2.f * ImGui::GetStyle().WindowPadding.y;
             ImGui::BeginChild("errors", ImVec2(0, h), ImGuiChildFlags_Borders);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.45f, 0.4f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_Text, theme::Red);
             ImGui::TextUnformatted(it->second.c_str());
             ImGui::PopStyleColor();
             ImGui::EndChild();
@@ -902,13 +935,13 @@ void FileEditor::draw(WindowManager& wm) {
 
         // the widget's own ink is transparent, every glyph is drawn below in the Dracula palette
         const ImU32 ink = ImU32(ImColor(editorStyle().text.getImColor()));
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0x28, 0x2A, 0x36, kBgAlpha));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, seen(theme::Surface));
         ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, IM_COL32(0x44, 0x47, 0x5A, 255));
+        ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, theme::Raised);
         ImGui::PushStyleColor(ImGuiCol_InputTextCursor, IM_COL32(0, 0, 0, 0));
 
         // the field takes the cursor from the callback, which only runs while it is active
-        if (jump_to >= 0 && ImGui::GetActiveID() != body_id)
+        if ((jump_to >= 0 || pending_edit) && ImGui::GetActiveID() != body_id)
             ImGui::SetKeyboardFocusHere();
         if (ImGui::InputTextMultiline("##body", buffer.data(), buffer.size() + 1,
                                       avail,
@@ -996,9 +1029,9 @@ void FileEditor::draw(WindowManager& wm) {
 
             // right aligned, on the text's own line positions so they scroll with it
             const ImVec2 g_min(gutter_x, p_min.y), g_max(p_min.x, p_max.y);
-            dl->AddRectFilled(g_min, g_max, IM_COL32(0x21, 0x22, 0x2C, kBgAlpha));
+            dl->AddRectFilled(g_min, g_max, seen(theme::Background));
             dl->PushClipRect(g_min, g_max, true);
-            const ImU32 muted = IM_COL32(0x62, 0x72, 0xA4, 255);
+            const ImU32 muted = ImGui::ColorConvertFloat4ToU32(theme::Comment);
             char num[16];
             for (int ri = first; ri < lastl; ++ri) {
                 const int li = rows[ri].line;
@@ -1074,7 +1107,8 @@ void FileEditor::draw(WindowManager& wm) {
         theme::push(kBgAlpha / 255.f);
         if (ImGui::Begin("Documentation##file-editor", nullptr,
                          ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
-            WritingTips::draw(current, mono, kBasePx);
+            if (auto e = WritingTips::draw(current, buffer, cursor, mono, kBasePx))
+                pending_edit = e;
         if (ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsAnyItemActive()))
             ImGui::SetNextFrameWantCaptureMouse(true);
         ImGui::End();

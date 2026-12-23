@@ -368,7 +368,7 @@ float slidePosition() {
     return float(absolute_frame_number) - 1.0 + slide_progress;
 }
 // the TimeObject's keyframe queries, same names, taking a KF_<name> constant
-int shownFrame() { return int(floor(slidePosition() + 0.5)); }
+int shownFrame() { return absolute_frame_number; }
 // a skipped keyframe is below -2, same encoding as TimeObject::skippedBefore
 bool kfSkipped(int kf) { return kf <= -3; }
 int  kfFirst(int kf) { return kfSkipped(kf) ? -3 - kf : kf; }
@@ -1702,6 +1702,14 @@ void Shader::recompile() {
     if (!X.errors.empty()) {
         if (from_file) ReloadErrors::report(source_file, "shader", X.errors);
         return; // keep the previous program, if any, so the slide stays up
+    }
+    // the driver has no clear message for this
+    static const std::regex has_main(R"(\bmain\s*\()");
+    if (!std::regex_search(X.source, has_main)) {
+        const std::string msg = (from_file ? source_file.filename().string() : self) + " has no main() function";
+        spdlog::error("[shader] {}", msg);
+        if (from_file) ReloadErrors::report(source_file, "shader", msg);
+        return;
     }
 
     // scanning the shader's own text misses a call inside an included helper,

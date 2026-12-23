@@ -1,0 +1,58 @@
+image:
+  value: image file | images
+  does: Image. slope reads the file again when it changes.
+  keys:
+    scale: number | 1 | Size of the image.
+  example: |
+    - image: figure.png
+      id: figure
+      at: figure  # drag it with Ctrl + click
+    - latex: A caption
+      below: figure
+
+gif:
+  value: gif file | gifs
+  does: Animated image. Click on it to pause.
+  keys:
+    scale: number | 1 | Size of the image.
+    fps: number | | Images per second. The default comes from the file.
+    loop: true or false | true | Starts again at the end.
+    autoplay: true or false | true | Starts when the slide appears.
+    decode_width: pixels | | Width of the decoded images. A smaller width is faster.
+    stats: true or false | false | Shows the decoding speed.
+  example: |
+    - gif: loop.gif
+      at: loop
+      fps: 12
+
+video:
+  value: video file | videos
+  does: Video. Click on it to pause.
+  keys:
+    scale: number | 1 | Size of the video.
+    speed: number | 1 | Speed of the video. With 2, it is twice as fast.
+    loop: true or false | true | Starts again at the end.
+    autoplay: true or false | true | Starts when the slide appears.
+    decode_width: pixels | | Width of the decoded images. A smaller width is faster.
+    stats: true or false | false | Shows the decoding speed.
+  example: |
+    - video: clip.mp4
+      at: clip
+      loop: false
+      autoplay: false  # click on it to start
+
+webcam:
+  value: device
+  does: Live image of a camera. Use sizes that the camera supports.
+  keys:
+    scale: number | 1 | Size of the image on the slide.
+    width: pixels | 1280 | Width of the image of the camera.
+    height: pixels | 720 | Height of the image of the camera.
+    fps: number | 30 | Images per second of the camera.
+    input_format: name | mjpeg | Video format of the camera.
+    stats: true or false | false | Shows the decoding speed.
+  example: |
+    - webcam: /dev/video0
+      at: webcam
+      width: 640
+      height: 480

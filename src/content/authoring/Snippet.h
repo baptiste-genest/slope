@@ -46,7 +46,7 @@ namespace slope {
  * A section name can be grouped with "/", so it can own a parameter that another object publishes.
  *
  *   --- fig/xrange                     -- the board reads its view from here
- *   return vec2(-3.15 + 3.75*t:sinceKeyframe("zoom"), 3.15)
+ *   return vec2(-3.15 + 3.75*t.sinceKeyframe("zoom"), 3.15)
  *
  * Sections see `t` (the TimeObject of the current slide), the built-ins below,
  * and every other name of the snippet namespace, which is shared with Params.

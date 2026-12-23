@@ -58,6 +58,7 @@ namespace slope {
  *   float duringKeyframe("a");             // the 0..1..0 blend weight
  *   float duringKeyframe("a", "b");        // a window spanning two of them
  *   float duringKeyframe("a", true);       // sequential, no default args
+ *   float sinceKeyframe("a");              // from 0 to 1, then stays at 1
  *
  * A name that the deck does not have is an error, and every query on it is false.
  *

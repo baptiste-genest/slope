@@ -1,0 +1,78 @@
+# texts of the panel for a snippet file
+Sections:
+  --- name: Starts a snippet. The deck reads it by this name.
+  --- group/name: Starts a snippet in a group. The deck reads it as group/name.
+  return 2: The snippet is a number.
+  return vec3(x, y, z): The snippet is a point. You can also write "return x, y, z".
+  "return {a = 1, b = 2}": Several values. You read them as name.a and name.b.
+  return function(p) ... end: The snippet is a function, for a surface or a curve.
+
+Slide time:
+  t.from_begin: Seconds since the start of the talk.
+  t.from_action: Seconds since the last slide change.
+  t.delta_time: Seconds since the last image.
+  t.slide_progress: Goes from 0 to 1 during a slide change.
+  t.transition_parameter: Another name for slide_progress.
+  t.absolute_frame_number: Number of the current slide, from 0.
+  t.slidePosition(): Number of the slide. It changes smoothly during a slide change.
+
+Smooth keyframes:
+  about: Prefer these functions. They change during the transition between two slides, so nothing jumps. Multiply a value by them, or add one value for each keyframe.
+  t.sinceKeyframe("name"): Goes from 0 to 1 at this keyframe, and stays at 1.
+  t.duringKeyframe("name"): 1 on the slide of this keyframe, 0 on the others.
+  t.duringKeyframe("from", "to"): 1 from the first keyframe to the second, 0 on the other slides.
+  t.duringKeyframe("name", true): Two keyframes are never mixed. The first value reaches 0 before the second one starts.
+  t.secondsSinceKeyframe("name"): Seconds since this keyframe, 0 before it. Use it as a clock.
+  example: |
+    --- height
+    -- one value for each keyframe, with a smooth change between them
+    return 0.2 * t.duringKeyframe("low") + 1.5 * t.duringKeyframe("high")
+
+    --- opacity
+    -- appears at the keyframe "result" and stays
+    return t.sinceKeyframe("result")
+
+    --- bounce
+    -- starts at the keyframe "result", then stops slowly
+    local s = t.secondsSinceKeyframe("result")
+    return math.exp(-2 * s) * math.sin(8 * s)
+
+True or false at a keyframe:
+  about: These values change at once, when you go to the slide. Use them only for something with no value in between, such as a number of steps or the start of a simulation.
+  t.afterKeyframe("name"): True from this keyframe to the end.
+  t.beforeKeyframe("name"): True before this keyframe.
+  t.atKeyframe("name"): True on the slide of this keyframe only.
+  t.slidesSinceKeyframe("name"): Number of slides since this keyframe.
+  example: |
+    --- degree
+    -- a whole number, 2 and then 3 from the keyframe "cubic"
+    if t.afterKeyframe("cubic") then return 3 end
+    return 2
+
+Functions:
+  param("name", default, min, max): A value that you edit in the Tuner.
+  vec2(x, y)  vec3(x, y, z): Points, with :norm(), :dot() and :cross().
+  complex(re, im)  cis(angle): Complex numbers, with :abs(), :arg() and :conj().
+  smoothstep, math, string: Usual functions of Lua and shaders.
+
+example: |
+  --- speed
+  -- edit it in the Tuner
+  return param("motion/speed", 1, 0, 5)
+
+  --- orbit
+  -- for "- point: orbit" in the deck
+  local a = speed * t.from_begin
+  return vec3(math.cos(a), math.sin(a), 0)
+
+  --- height
+  -- goes from 0 to 1 at the keyframe "up"
+  return t.sinceKeyframe("up")
+
+  --- wave
+  -- for "- surface: wave" in the deck
+  local size = param("wave/size", 0.2, 0, 1)
+  return function(p)
+    local h = math.sin(6 * p.x + speed * t.from_begin)
+    return vec3(p.x, p.y, size * h)
+  end

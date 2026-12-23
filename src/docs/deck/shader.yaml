@@ -1,0 +1,22 @@
+shader:
+  value: shader file | shaders
+  does: Image computed by a fragment shader. It is compiled again when you save the file.
+  keys:
+    resolution: "[width, height] | | Size of the image, in pixels."
+    uniforms: list or map | | Values that the shader reads. You can edit them in the Tuner. | params
+    textures: map | | Images or snippets that the shader reads.
+    view: number or name | | Half of the height that the shader shows. iWorld() needs it. | snippets
+    pass_per_frame: number | 1 | Number of times the shader runs for each image.
+  example: |
+    - shader: waves.frag
+      at: waves
+      resolution: [900, 600]
+      uniforms:  # edit them in the Tuner
+        speed:
+          type: float
+          default: 1
+          min: 0
+          max: 5
+        tint: {type: color}
+      textures:
+        noise: noise.png

@@ -1,0 +1,58 @@
+file:
+  slides: list of frames | | The slides, in order.
+  template: list of items | | Items shown on every slide.
+  config: map | | Settings of the whole talk.
+  snippets: Lua file, or a list | | Files of the snippets.
+  preamble: latex lines | | Lines added before every text and formula.
+  commands: tex file | commands.tex | Your latex macros.
+  latex: json file | latex.json | Texts used by load.
+  <name>: list of items | | A group. Write "- name" in a frame to show it. It can have params and items.
+
+frame:
+  frame: list of items | | One slide.
+  same_title: true or false | false | Keeps the title of the previous frame.
+  no_template: true or false | false | Does not show the template.
+  skip: true or false | false | Skips the frame.
+
+marks:
+  "- background": color or param | | Color behind the slide. | colors
+  "- step": "| | The items after it appear on the next slide."
+  "- bonus": "| | Between two frames. The frames after it are not counted."
+  "- <name>": "| | Shows a group, or an earlier item with this id."
+
+config:
+  title_scale: number | 1.5 | Size of the titles.
+  latex_scale: number | 1 | Size of the texts and formulas.
+  box_roundness: number | 1 | Roundness of the corners. With 0, they are sharp.
+  margin: number or [x, y] | 0.06 | Space between the border and TOP_LEFT, LEFT and others.
+  top: "[x, y] | [0.5, 0.1] | Place of TOP."
+  center: "[x, y] | [0.5, 0.5] | Place of CENTER."
+  bottom: "[x, y] | [0.5, 0.9] | Place of BOTTOM."
+  sun: name or map | | Sun of every slide. The map can have name, darkness, softness, floor and floor_up. | suns
+
+example: |
+  snippets: snippets.lua
+
+  template:  # on every slide
+    - image: logo.png
+      at: logo
+
+  figure:  # a group, with one param
+    params: {file: plot.png}
+    items:
+      - image: $file
+        at: figure
+
+  slides:
+    - frame:
+        - title: My title
+        - latex: First idea
+          id: idea
+          at: idea  # Ctrl+N writes a free label
+        - step  # the next slide
+        - formula: e^{i\pi} = -1
+          below: idea
+    - frame:
+        - title: Results
+        - figure: results
+          file: other.png

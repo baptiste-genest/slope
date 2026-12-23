@@ -368,6 +368,18 @@ void slope::Slideshow::onWindowClose(GLFWwindow* w) {
     }
 }
 
+void slope::Slideshow::openWindow() {
+    if (polyscope::isInitialized()) {
+        // the window of NewProject was made before the options were read
+        polyscope::view::setWindowSize((int)Options::ScreenResolutionWidth, (int)Options::ScreenResolutionHeight);
+        return;
+    }
+    polyscope::view::windowWidth = (int)Options::ScreenResolutionWidth;
+    polyscope::view::windowHeight = (int)Options::ScreenResolutionHeight;
+    const PreferNvidia during_init;
+    polyscope::init();
+}
+
 void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
     help_wanted = slope::parseCLI(argc, argv);
     if (help_wanted)
@@ -430,10 +442,8 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
             spdlog::warn("--hidden_window needs EGL, using a window instead : {}", e.what());
             polyscope::init();
         }
-    } else {
-        const PreferNvidia during_init;
-        polyscope::init();
-    }
+    } else
+        openWindow();
     spdlog::info("GPU : {}", graphicsCardName());
     Shadows::Init();
     polyscope::options::buildGui = false;

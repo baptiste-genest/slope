@@ -47,6 +47,11 @@ public:
     std::string caption;
     Settings settings;
 
+    // The board where it is drawn. Null when there is no board with this name.
+    BoardPtr owner() const override;
+    // Changes the board. The deck calls it at every build, because several boards can have the same name.
+    void setBoard(const BoardPtr& b);
+
     // True, because it goes on its board and not where a slide would put it.
     bool placesItself() const override { return true; }
     // Size in pixels.
@@ -66,8 +71,6 @@ public:
 private:
     // Creates the scatter and registers it in the legend of the board.
     static ScatterPtr make(const std::string& name, const BoardRef& board);
-    // The board of this scatter, looked up on first use.
-    BoardPtr owner() const;
     // Reads the csv file again when it changed.
     void refresh();
     // Draws the marks. `appeared` is the progress of the appearance.

@@ -26,7 +26,7 @@ static int keyframeIndex(const std::map<std::string, int>* keyframes,
 }
 
 int TimeObject::shownFrame() const {
-    return (int)std::floor(slidePosition() + 0.5);
+    return absolute_frame_number;
 }
 
 bool TimeObject::afterKeyframe(const std::string& name) const {

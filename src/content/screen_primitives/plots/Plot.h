@@ -66,6 +66,11 @@ public:
 
     Settings settings;
 
+    // The board where it is drawn. Null when there is no board with this name.
+    BoardPtr owner() const override;
+    // Changes the board. The deck calls it at every build, because several boards can have the same name.
+    void setBoard(const BoardPtr& b);
+
     // True, because it goes on its board and not where a slide would put it.
     bool placesItself() const override { return true; }
 
@@ -86,8 +91,6 @@ public:
 private:
     // Creates the plot and registers it in the legend of the board.
     static PlotPtr make(const std::string& name, const BoardRef& board);
-    // The board of this plot, found once and kept with a weak pointer.
-    BoardPtr owner() const;
     // Samples again when the interval moved, or at every frame for a live source.
     void refresh();
     // Finds the board, matches its rectangle and samples again. Returns false when there is no board.

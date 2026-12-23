@@ -1,35 +1,30 @@
 #pragma once
-// Following the talk.
+// Effects that follow the slides.
 //
-// The prelude already hands the shader its TimeObject (from_action, from_begin,
-// absolute_frame_number, transition_parameter, ...) and its keyframe queries,
-// which take a keyframe's name. This is the sugar on top, the staging patterns
-// that otherwise get rewritten in every shader, taking names the same way.
+// They use the time of the slide and the keyframes, which every shader has.
 //
 //   #include <slide.glsl>
 //
 //   vec3 col = mix(before, after, fadeInAt("reveal", 0.5));
-//   int  s   = stageAfter("build", 3);        // 0,1,2,3 over the slides after it
-//   col *= slideAlpha();                   // honour the deck's own transition
+//   int  s   = stageAfter("build", 3);        // 0, 1, 2, 3 on the slides after it
+//   col *= slideAlpha();                   // appears and disappears with the slide
 //
-// Needs the built-in prelude, so it does not apply to a shader that brings its
-// own #version.
+// A shader with its own #version cannot use this file.
 
 // within the current slide
-// 0 -> 1 over the first `seconds` of the slide, then held
+// from 0 to 1 in the first `seconds` of the slide, then 1
 float fadeIn(float seconds) {
     return clamp(from_action / max(seconds, 1e-4), 0.0, 1.0);
 }
-// ... eased, for something a viewer watches rather than measures
+// Same as fadeIn, with a smooth start and end.
 float fadeInSmooth(float seconds) {
     float t = fadeIn(seconds);
     return t * t * (3.0 - 2.0 * t);
 }
-// 1 -> 0 over the first `seconds`
+// from 1 to 0 in the first `seconds` of the slide
 float fadeOut(float seconds) { return 1.0 - fadeIn(seconds); }
 
-// a pulse that rises over `attack` and falls over `release`, for drawing the
-// eye to something the moment a slide lands
+// from 0 to 1 in `attack` seconds, then back to 0 in `release` seconds
 float pulse(float attack, float release) {
     float up   = clamp(from_action / max(attack, 1e-4), 0.0, 1.0);
     float down = 1.0 - clamp((from_action - attack) / max(release, 1e-4), 0.0, 1.0);
@@ -37,45 +32,43 @@ float pulse(float attack, float release) {
 }
 
 // relative to a keyframe
-// 0 before the keyframe, then 0 -> 1 over `seconds` once it is reached. The
-// ramp restarts on every later step, so use it on the keyframe's own slide.
+// 0 before the keyframe, then from 0 to 1 in `seconds`, and 1 on the next slides
 float fadeInAt(int kf, float seconds) {
-    return afterKeyframe(kf) ? fadeIn(seconds) : 0.0;
+    return clamp(secondsSinceKeyframe(kf) / max(seconds, 1e-4), 0.0, 1.0);
 }
-// Same as fadeInAt, with a smooth ramp.
+// Same as fadeInAt, with a smooth start and end.
 float fadeInAtSmooth(int kf, float seconds) {
-    return afterKeyframe(kf) ? fadeInSmooth(seconds) : 0.0;
+    float t = fadeInAt(kf, seconds);
+    return t * t * (3.0 - 2.0 * t);
 }
 
-// 0 before the keyframe, 1 from it on, a hard switch
+// 0 before the keyframe, 1 from it, with a jump
 float onceAt(int kf) { return afterKeyframe(kf) ? 1.0 : 0.0; }
 
-// 1 only while the deck sits between two keyframes
+// 1 between two keyframes, 0 elsewhere, with a jump
 float betweenKeyframes(int from_kf, int to_kf) {
     return (afterKeyframe(from_kf) && beforeKeyframe(to_kf)) ? 1.0 : 0.0;
 }
 
-// which of `count` stages we are in, counting from a keyframe. 0 before it and
-// on it, then 1, 2, ... clamped. The staged-reveal idiom in one call.
+// number of slides since the keyframe, from 0 to `count`
 int stageAfter(int kf, int count) {
     return clamp(slidesSinceKeyframe(kf), 0, count);
 }
 
-// a continuous version, stage index blended by how far into the slide we are,
-// so a staged quantity moves rather than jumps
+// Same as stageAfter, with a smooth change.
 float stageAfterSmooth(int kf, int count, float seconds) {
-    float s = float(clamp(slidesSinceKeyframe(kf), 0, count));
+    int n = slidesSinceKeyframe(kf);
+    if (n > count) return float(count);   // the last stage does not play again
+    float s = float(max(n, 0));
     float prev = max(s - 1.0, 0.0);
     return mix(prev, s, fadeInSmooth(seconds));
 }
 
 // across the whole talk
-// the deck's own intro/outro, eased. Multiply your colour by it and the shader
-// joins slide transitions instead of popping in and out.
+// Opacity during a slide change. Multiply the color by it.
 float slideAlpha() {
     return clamp(transition_parameter, 0.0, 1.0);
 }
 
-// seconds since this shader itself appeared, which unlike from_action does not
-// reset on every step
+// seconds since this shader appeared
 float shaderTime() { return inner_time; }

@@ -1,19 +1,20 @@
 #include "slides/ui/WritingTips.h"
+#include "slides/ui/DocTexts.h"
 #include "slides/ui/EditorTheme.h"
 
 #include "content/screen_primitives/gpu/Shader.h"
 #include "content/authoring/Snippet.h"
 #include "slides/deck/items/DeckItem.h"
+#include "slides/deck/items/ProjectNames.h"
 #include "content/config/Options.h"
 
 #include "imgui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <regex>
-#include <cctype>
-#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -22,14 +23,25 @@ namespace slope {
 
 namespace {
 
+using DeckText::Edit;
+
 enum class Kind { None,
                   Deck,
                   Shader,
-                  Snippet };
+                  Snippet,
+                  Python };
 
-const ImVec4 kKey = theme::Cyan;        // keys and signatures
-const ImVec4 kValue = theme::Orange;    // what a key takes
-const ImVec4 kComment = theme::Comment; // comments in the examples
+// How much the lists show.
+enum class Level { Words,
+                   Texts,
+                   Examples };
+
+// they change with the palette
+const ImVec4& kKey = theme::Cyan;        // keys and signatures
+const ImVec4& kValue = theme::Orange;    // what a key takes
+const ImVec4& kUsed = theme::Green;      // keys that the item already has
+const ImVec4& kComment = theme::Comment; // default values and comments
+const ImVec4& kWrong = theme::Red;
 
 std::string lowerExt(const std::filesystem::path& p) {
     std::string e = p.extension().string();
@@ -49,6 +61,8 @@ Kind classify(const std::filesystem::path& file) {
         return Kind::Shader;
     if (e == ".lua" || listed(Snippet::WatchedFiles(), file))
         return Kind::Snippet;
+    if (e == ".py")
+        return Kind::Python;
     return Kind::None;
 }
 
@@ -68,350 +82,475 @@ ImGuiTextFilter& filter() {
     return f;
 }
 
-void filterBox() {
+bool filtering() { return filter().IsActive(); }
+
+// True when a text passes the filter, or when there is no filter.
+bool matches(std::initializer_list<std::string> texts) {
+    return !filtering() || std::any_of(texts.begin(), texts.end(), [](const std::string& t) { return filter().PassFilter(t.c_str()); });
+}
+
+// Choices of the top bar, saved in the cache of the project.
+struct Settings {
+    Level level = Level::Texts;
+    // Shows the item under the cursor of the editor.
+    bool follow = true;
+
+    static std::filesystem::path file() { return std::filesystem::path(Options::CachePath) / "documentation_level"; }
+    void save() const { std::ofstream(file()) << int(level) << " " << follow; }
+};
+
+Settings& settings() {
+    static Settings s = [] {
+        Settings read;
+        std::ifstream in(Settings::file());
+        int n;
+        bool follow;
+        if (in >> n)
+            read.level = Level(std::clamp(n, 0, 2));
+        if (in >> follow)
+            read.follow = follow;
+        return read;
+    }();
+    return s;
+}
+
+Level level() { return settings().level; }
+
+void topBar(bool deck) {
+    const std::pair<Level, const char*> levels[] = {{Level::Words, "words"}, {Level::Texts, "texts"}, {Level::Examples, "examples"}};
+    // three tabs, with a line under the selected one
+    for (const auto& [l, name] : levels) {
+        const bool on = level() == l;
+        const ImVec2 size = ImGui::CalcTextSize(name);
+        ImGui::PushID(name);
+        if (ImGui::InvisibleButton("tab", ImVec2(size.x, ImGui::GetFrameHeight()))) {
+            settings().level = l;
+            settings().save();
+        }
+        ImGui::PopID();
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered)
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddText(ImVec2(a.x, a.y + ImGui::GetStyle().FramePadding.y), ImGui::ColorConvertFloat4ToU32(on || hovered ? theme::Text : theme::Muted), name);
+        if (on)
+            draw->AddRectFilled(ImVec2(a.x, b.y - 2), b, ImGui::ColorConvertFloat4ToU32(theme::Purple));
+        ImGui::SameLine(0, 14);
+    }
+    if (deck) {
+        const char* name = "follow cursor";
+        const float width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(name).x;
+        ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - width));
+        if (ImGui::Checkbox(name, &settings().follow))
+            settings().save();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Shows the item under the cursor of the editor.");
+    } else
+        ImGui::NewLine();
     ImGuiTextFilter& f = filter();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputTextWithHint("##tips-filter", "filter", f.InputBuf, IM_ARRAYSIZE(f.InputBuf)))
+    if (ImGui::InputTextWithHint("##tips-filter", "search", f.InputBuf, IM_ARRAYSIZE(f.InputBuf)))
         f.Build();
 }
 
-// code lines in mono, "//" or "--" comments dimmed, only the ones the filter keeps
-void codeBlock(const std::string& text, ImFont* mono, float px, const char* comment) {
-    ImGui::PushFont(mono, px);
+// Font of the code, for the rows of the panel.
+struct Mono {
+    ImFont* font;
+    float px;
+};
+
+void wrapped(const ImVec4& color, const std::string& text) {
+    if (text.empty())
+        return;
     ImGui::PushTextWrapPos(0.f);
-    std::istringstream in(text);
-    std::string line;
-    const size_t cl = std::strlen(comment);
-    const float avail = ImGui::GetContentRegionAvail().x;
-    while (std::getline(in, line)) {
-        if (filter().IsActive() && !filter().PassFilter(line.c_str()))
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextUnformatted(text.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
+// Text on the same line when it fits, on the next line otherwise.
+void beside(const ImVec4& color, const std::string& text) {
+    if (text.empty())
+        return;
+    ImGui::SameLine();
+    if (ImGui::CalcTextSize(text.c_str()).x > ImGui::GetContentRegionAvail().x)
+        ImGui::NewLine();
+    wrapped(color, text);
+}
+
+bool clicked(const char* what) {
+    if (!ImGui::IsItemHovered())
+        return false;
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    ImGui::SetTooltip("%s", what);
+    return ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+}
+
+// Code of an example. A long line continues with its indentation, and comments are in gray.
+void codeBlock(const std::string& code, Mono mono) {
+    ImGui::PushFont(mono.font, mono.px);
+    ImGui::PushTextWrapPos(0.f);
+    const float space = ImGui::CalcTextSize(" ").x;
+    const float left = ImGui::GetCursorPosX();
+    std::istringstream lines(code);
+    for (std::string line; std::getline(lines, line);) {
+        const size_t begin = line.find_first_not_of(' ');
+        if (begin == std::string::npos) {
+            ImGui::NewLine();
             continue;
-        const size_t c = cl ? line.find(comment) : std::string::npos;
-        const size_t first = line.find_first_not_of(' ');
-        if (c == std::string::npos) {
-            ImGui::TextUnformatted(line.c_str());
-        } else if (c == first) {
-            ImGui::TextColored(kComment, "%s", line.c_str());
-        } else if (ImGui::CalcTextSize(line.c_str()).x > avail) {
-            // too wide for both, so the comment goes above its code, at the same indent
-            std::string code = line.substr(0, c);
-            code.erase(code.find_last_not_of(' ') + 1);
-            ImGui::TextColored(kComment, "%s", (line.substr(0, first) + line.substr(c)).c_str());
-            ImGui::TextUnformatted(code.c_str());
-        } else {
-            ImGui::TextUnformatted(line.c_str(), line.c_str() + c);
-            ImGui::SameLine(0, 0);
-            ImGui::TextColored(kComment, "%s", line.c_str() + c);
         }
+        size_t comment = std::string::npos;
+        for (const char* mark : {"# ", "// ", "-- "}) {
+            const size_t at = line.find(mark);
+            if (at != std::string::npos && (at == begin || line[at - 1] == ' '))
+                comment = std::min(comment, at);
+        }
+        const std::string text = line.substr(begin, comment == std::string::npos ? comment : comment - begin);
+        ImGui::SetCursorPosX(left + begin * space);
+        if (!text.empty())
+            ImGui::TextUnformatted(text.c_str());
+        if (comment == std::string::npos)
+            continue;
+        const std::string note = line.substr(comment);
+        if (!text.empty()) {
+            // the comment goes below its line when there is no room for it
+            ImGui::SameLine(0, 0);
+            if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(note.c_str()).x) {
+                ImGui::NewLine();
+                ImGui::SetCursorPosX(left + (begin + 2) * space);
+            }
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, kComment);
+        ImGui::TextUnformatted(note.c_str());
+        ImGui::PopStyleColor();
     }
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
 }
 
-std::string joined(const std::set<std::string>& keys, const std::set<std::string>& skip = {}) {
-    std::string out;
-    for (const auto& k : keys)
-        if (!skip.count(k))
-            out += (out.empty() ? "" : "  ") + k;
-    return out;
-}
-
-// a keyword and what goes with it, hidden when the filter matches neither
-void keyRow(const std::string& key, const std::string& fields, ImFont* mono, float px) {
-    if (filter().IsActive() && !filter().PassFilter(key.c_str()) && !filter().PassFilter(fields.c_str()))
+// A signature, and below it what it does.
+void signatureRow(const std::string& signature, const std::string& does, Mono mono) {
+    if (!matches({signature, does}))
         return;
-    ImGui::PushFont(mono, px);
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(kKey, "%s", key.c_str());
-    ImGui::PopTextWrapPos();
+    ImGui::PushFont(mono.font, mono.px);
+    wrapped(kKey, signature);
     ImGui::PopFont();
-    if (!fields.empty()) {
-        ImGui::Indent();
-        ImGui::PushTextWrapPos(0.f);
-        ImGui::TextDisabled("%s", fields.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::Unindent();
-    }
-}
-
-// "formula: tex formula", then the item's other fields
-void itemRow(const std::string& key, const std::string& value, const std::string& fields,
-             ImFont* mono, float px) {
-    if (filter().IsActive() && !filter().PassFilter(key.c_str()) && !filter().PassFilter(value.c_str()) && !filter().PassFilter(fields.c_str()))
-        return;
-    ImGui::PushFont(mono, px);
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(kKey, "%s:", key.c_str());
-    if (!value.empty()) {
-        ImGui::SameLine();
-        ImGui::TextColored(kValue, "%s", value.c_str());
-    }
-    ImGui::PopTextWrapPos();
-    ImGui::PopFont();
-    if (!fields.empty()) {
-        ImGui::Indent();
-        ImGui::PushTextWrapPos(0.f);
-        ImGui::TextDisabled("%s", fields.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::Unindent();
-    }
-}
-
-// a signature in mono and what it gives, below it
-void apiRow(const char* signature, const char* what, ImFont* mono, float px) {
-    if (filter().IsActive() && !filter().PassFilter(signature) && !filter().PassFilter(what))
-        return;
-    ImGui::PushFont(mono, px);
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextColored(kKey, "%s", signature);
-    ImGui::PopTextWrapPos();
-    ImGui::PopFont();
-    if (*what == 0)
+    // a search also shows the texts, because it can match them
+    if (level() == Level::Words && !filtering())
         return;
     ImGui::Indent();
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextDisabled("%s", what);
-    ImGui::PopTextWrapPos();
+    wrapped(theme::Muted, does);
     ImGui::Unindent();
 }
 
-void prose(const char* text) {
-    if (filter().IsActive())
-        return;
-    ImGui::PushTextWrapPos(0.f);
-    ImGui::TextUnformatted(text);
-    ImGui::PopTextWrapPos();
+// Name of a key, with what it takes, its default value and what it does. Returns true on a click on the name.
+bool keyRow(const DocTexts::Key& k, Mono mono, const ImVec4& color, const char* on_click = nullptr) {
+    ImGui::PushFont(mono.font, mono.px);
+    const bool flag = k.takes.empty();
+    ImGui::TextColored(color, "%s%s", k.name.c_str(), flag ? "" : ":");
+    const bool pressed = on_click && clicked(on_click);
+    beside(kValue, k.takes);
+    if (!k.by_default.empty())
+        beside(kComment, "= " + k.by_default);
+    ImGui::PopFont();
+    ImGui::Indent();
+    wrapped(theme::Muted, k.does);
+    ImGui::Unindent();
+    return pressed;
 }
 
-void deckTips(ImFont* mono, float px) {
-    if (ImGui::CollapsingHeader("Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
-        codeBlock(R"(snippets: anim.lua
-template:          # every frame
-  - image: logo.png
-    at: logo
-figure:            # a group
-  params: {file: plot.png}
-  items:
-    - image: $file
-      at: fig
-slides:
-  - frame:
-      - title: A title
-      - latex: some text
-        id: intro
-        at: left   # Ctrl+N -> auto label
-      - step       # next slide
-      - formula: e^{i\pi} = -1
-        below: intro
-  - frame:
-      - title: Results
-      - figure: results
-        file: other.png)",
-                  mono, px, "#");
-    }
+bool section(const char* title, bool open) {
+    if (filtering())
+        ImGui::SetNextItemOpen(true);
+    return ImGui::CollapsingHeader(title, open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+}
 
-    auto docRows = [&](const KeyDoc& keys) {
-        for (const auto& [key, doc] : keys)
-            apiRow((key + ":").c_str(), doc.c_str(), mono, px);
+void keyList(const std::vector<DocTexts::Key>& keys, Mono mono) {
+    if (level() == Level::Words && !filtering()) {
+        std::string words;
+        for (const auto& k : keys)
+            words += (words.empty() ? "" : "  ") + k.name;
+        ImGui::PushFont(mono.font, mono.px);
+        wrapped(kKey, words);
+        ImGui::PopFont();
+        return;
+    }
+    for (const auto& k : keys)
+        if (matches({k.name, k.takes, k.does}))
+            keyRow(k, mono, kKey);
+}
+
+// Lists of names are computed again when the deck changes, and every second for the files.
+const std::vector<std::string>& namesOf(const std::string& kind, const std::string& deck) {
+    struct Entry {
+        size_t deck = 0;
+        double at = -1;
+        std::vector<std::string> names;
     };
-    if (ImGui::CollapsingHeader("Top level", ImGuiTreeNodeFlags_DefaultOpen)) {
-        docRows(deckTopLevelKeys());
-        apiRow("<name>:", "any other list is a group of items, used as \"- name\" in a frame", mono, px);
-        apiRow("  params:", "a map of name: default, empty when required", mono, px);
-        apiRow("  items:", "the group's items, steps included, reading $name or ${name} inside a string", mono, px);
-    }
-    if (ImGui::CollapsingHeader("In slides", ImGuiTreeNodeFlags_DefaultOpen)) {
-        docRows(frameKeys());
-        apiRow("- bonus", "between frames, the frames after it are not counted", mono, px);
-        apiRow("- step", "what follows shows on the next slide", mono, px);
-        apiRow("- <name>", "a group puts it here, an item id replays it at its last placement", mono, px);
-        apiRow("- replace: id", "with: id or an item takes its place", mono, px);
-        apiRow("- <name>: id", "the same with args as the other keys, remove: id takes it off", mono, px);
-    }
-    if (ImGui::CollapsingHeader("config:", ImGuiTreeNodeFlags_DefaultOpen))
-        docRows(deckConfigKeys());
+    static std::map<std::string, Entry> cache;
+    Entry& e = cache[kind];
+    const size_t hash = std::hash<std::string>{}(deck);
+    if (e.at < 0 || e.deck != hash || ImGui::GetTime() - e.at > 1)
+        e = {hash, ImGui::GetTime(), ProjectNames::list(kind, deck)};
+    return e.names;
+}
 
-    if (ImGui::CollapsingHeader("Placement (every screen item)", ImGuiTreeNodeFlags_DefaultOpen)) {
-        keyRow("keys", joined(placementFields()), mono, px);
-        apiRow("offset: [x, y]", "shifts a placed item", mono, px);
-        apiRow("follow: name", "a param, snippet variable or placer, 2D or 3D", mono, px);
-        apiRow("follow: item.name", "a 2D point of that shader's view", mono, px);
-        apiRow("follow: {object: o, vertex: i}", "vertex i of a mesh, cloud or curve, as it moves", mono, px);
+// Names of the project that fit a key. Returns the one that is clicked.
+std::string nameList(const std::string& kind, const std::string& deck, const std::string& written, Mono mono) {
+    // shows the names that start like the written one, or all of them when it is complete
+    const auto& all = namesOf(kind, deck);
+    std::vector<std::string> names;
+    if (std::find(all.begin(), all.end(), written) == all.end())
+        for (const auto& n : all)
+            if (n.find(written) != std::string::npos)
+                names.push_back(n);
+    if (names.empty())
+        names = all;
+    if (names.empty())
+        return "";
+    std::string chosen;
+    ImGui::Indent();
+    wrapped(kComment, "In this project (" + kind + "):");
+    ImGui::PushFont(mono.font, mono.px);
+    const size_t most = 40;
+    const float space = ImGui::CalcTextSize("  ").x;
+    for (size_t i = 0; i < std::min(names.size(), most); i++) {
+        if (i > 0) {
+            ImGui::SameLine(0, space);
+            if (ImGui::CalcTextSize(names[i].c_str()).x > ImGui::GetContentRegionAvail().x)
+                ImGui::NewLine();
+        }
+        ImGui::TextColored(names[i] == written ? kUsed : theme::Text, "%s", names[i].c_str());
+        if (clicked("write this name"))
+            chosen = names[i];
     }
+    ImGui::PopFont();
+    if (names.size() > most)
+        wrapped(kComment, "and " + std::to_string(names.size() - most) + " more. Write the first letters.");
+    ImGui::Unindent();
+    return chosen;
+}
+
+const ItemSpec* specOf(const std::string& type) {
+    for (const auto& spec : itemSpecs())
+        if (spec.type == type)
+            return &spec;
+    return nullptr;
+}
+
+// An example, with a button that writes it in the deck.
+std::optional<Edit> exampleBlock(const std::string& example, const std::string& text, size_t cursor, Mono mono) {
+    if (example.empty())
+        return std::nullopt;
+    codeBlock(example, mono);
+    ImGui::PushID(example.c_str());
+    const bool add = ImGui::SmallButton("add to the deck");
+    ImGui::PopID();
+    if (add)
+        return DeckText::addItem(text, cursor, example);
+    return std::nullopt;
+}
+
+// Code that makes an animated object, with a button that copies it.
+void objectCode(const DocTexts& docs, Mono mono) {
+    for (const auto& [title, page] : {std::pair{"Animate an object in C++", &docs.cpp}, std::pair{"Animate an object in Python", &docs.python}}) {
+        if (!ImGui::CollapsingHeader(title))
+            continue;
+        codeBlock(page->example, mono);
+        ImGui::PushID(title);
+        if (ImGui::SmallButton("copy"))
+            ImGui::SetClipboardText(page->example.c_str());
+        ImGui::PopID();
+    }
+}
+
+// Error of an item whose type is not known.
+void unknownItem(const DeckText::Item& item, const std::string& text, const DocTexts& docs) {
+    const DeckText::Key& first = item.keys[0];
+    std::vector<std::string> names = {"step", "bonus"};
+    for (const auto& spec : itemSpecs())
+        names.push_back(spec.type);
+    for (const auto* list : {&docs.file, &docs.frame})
+        for (const auto& k : *list)
+            names.push_back(k.name);
+    names.push_back("background");
+    // groups are written at the start of a line
+    static const std::regex group(R"((?:^|\n)([A-Za-z_]\w*):)");
+    for (std::sregex_iterator it(text.begin(), text.end(), group), end; it != end; ++it)
+        names.push_back((*it)[1]);
+    for (const auto& id : namesOf("items", text))
+        names.push_back(id);
+    if (std::find(names.begin(), names.end(), first.name) != names.end())
+        return;
+    const std::string near = DeckText::closest(first.name, names);
+    wrapped(kWrong, "\"" + first.name + "\" is not an item." + (near.empty() ? "" : " Did you mean \"" + near + "\"?"));
+    ImGui::Separator();
+}
+
+// Everything about the item under the cursor. A click writes in the deck.
+std::optional<Edit> itemCard(const DeckText::Item& item, const std::string& text, size_t cursor, const DocTexts& docs, Mono mono) {
+    const ItemSpec* spec = specOf(item.type);
+    const auto doc = docs.items.find(item.type);
+    if (!spec || doc == docs.items.end())
+        return std::nullopt;
+    const DocTexts::Item& d = doc->second;
+    std::optional<Edit> edit;
+    auto written = [&](const std::string& key) {
+        const DeckText::Key* k = item.find(key);
+        return k ? text.substr(k->value_begin, k->value_end - k->value_begin) : std::string();
+    };
+    auto names = [&](const DocTexts::Key& k) {
+        if (k.names.empty() || item.at_cursor != k.name)
+            return;
+        if (const auto n = nameList(k.names, text, written(k.name), mono); !n.empty())
+            edit = DeckText::setValue(text, item, k.name, n);
+    };
+
+    // scrolls to the top for another item, or to the key when it is not visible
+    static std::string last_item, last_key;
+    const std::string this_item = item.type + std::to_string(item.begin);
+    const bool key_changed = this_item != last_item || item.at_cursor != last_key;
+    if (this_item != last_item)
+        ImGui::SetScrollY(0);
+    last_item = this_item;
+    last_key = item.at_cursor;
+
+    ImGui::PushFont(mono.font, mono.px * 1.2f);
+    ImGui::TextColored(kUsed, "%s:", item.type.c_str());
+    beside(kValue, d.value.takes);
+    ImGui::PopFont();
+    wrapped(theme::Text, d.does);
+    names(d.value);
+    if (item.type == "object")
+        objectCode(docs, mono);
+
+    for (const auto* list : {&item.keys, &item.inner})
+        for (const auto& k : *list) {
+            if (k.name == item.type || spec->fields.count(k.name) || (item.type == "arrow" && arrowFields().count(k.name)))
+                continue;
+            std::vector<std::string> all;
+            for (const auto* known : docs.keysOf(*spec))
+                all.push_back(known->name);
+            const std::string near = DeckText::closest(k.name, all);
+            wrapped(kWrong, "\"" + k.name + "\" is not a key of " + item.type + "." + (near.empty() ? "" : " Did you mean \"" + near + "\"?"));
+            if (!near.empty() && clicked("correct it"))
+                edit = Edit{k.begin, k.begin + k.name.size(), near};
+        }
+    ImGui::Spacing();
+
+    for (const auto* k : docs.keysOf(*spec)) {
+        const bool here = item.at_cursor == k->name;
+        const bool used = item.find(k->name) != nullptr;
+        ImGui::BeginGroup();
+        const ImVec2 top = ImGui::GetCursorScreenPos();
+        ImGui::PushID(k->name.c_str());
+        if (keyRow(*k, mono, used ? kUsed : kKey, used ? "go to this key" : "add this key"))
+            edit = DeckText::addKey(text, item, k->name, k->takes.empty() ? std::nullopt : std::optional(k->start(item.type)));
+        names(*k);
+        ImGui::PopID();
+        ImGui::EndGroup();
+        if (here)
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(top.x - 8, top.y), ImVec2(top.x - 5, ImGui::GetItemRectMax().y),
+                                                      ImGui::ColorConvertFloat4ToU32(kUsed));
+        if (here && key_changed && ImGui::GetItemRectMax().y > ImGui::GetWindowPos().y + ImGui::GetWindowHeight())
+            ImGui::SetScrollHereY(0.5f);
+    }
+    if (!d.example.empty()) {
+        ImGui::Spacing();
+        ImGui::TextColored(kComment, "example");
+        if (auto e = exampleBlock(d.example, text, cursor, mono))
+            edit = e;
+    }
+    ImGui::Separator();
+    return edit;
+}
+
+std::optional<Edit> itemRow(const ItemSpec& spec, const std::string& text, size_t cursor, const DocTexts& docs, Mono mono) {
+    static const DocTexts::Item none;
+    const auto found = docs.items.find(spec.type);
+    const DocTexts::Item& d = found == docs.items.end() ? none : found->second;
+    // keys of every item are in their own section
+    std::vector<const DocTexts::Key*> keys;
+    std::string words;
+    for (const auto* k : docs.keysOf(spec)) {
+        const bool own = std::any_of(d.keys.begin(), d.keys.end(), [&](const auto& o) { return &o == k; });
+        if (!own && spec.kind != ItemSpec::Kind::Custom)
+            continue;
+        words += (words.empty() ? "" : "  ") + k->name;
+        if (own)
+            keys.push_back(k);
+    }
+    const bool match = matches({spec.type, d.does, d.value.takes});
+    auto passes = [&](const DocTexts::Key* k) { return match || matches({k->name, k->does}); };
+    if (!match && std::none_of(keys.begin(), keys.end(), passes))
+        return std::nullopt;
+
+    std::optional<Edit> edit;
+    ImGui::PushFont(mono.font, mono.px);
+    ImGui::TextColored(kKey, "%s:", spec.type.c_str());
+    if (!d.example.empty() && clicked("add to the deck"))
+        edit = DeckText::addItem(text, cursor, d.example);
+    beside(kValue, d.value.takes);
+    ImGui::PopFont();
+    ImGui::Indent();
+    if (level() == Level::Words && !filtering())
+        wrapped(theme::Muted, words);
+    else {
+        wrapped(theme::Text, d.does);
+        for (const auto* k : keys)
+            if (passes(k))
+                keyRow(*k, mono, kKey);
+    }
+    if (level() == Level::Examples) {
+        if (auto e = exampleBlock(d.example, text, cursor, mono))
+            edit = e;
+        if (spec.type == "object")
+            objectCode(docs, mono);
+    }
+    ImGui::Unindent();
+    ImGui::Spacing();
+    return edit;
+}
+
+std::optional<Edit> deckTips(const std::string& text, size_t cursor, const DocTexts& docs, Mono mono) {
+    std::optional<Edit> edit;
+    if (!filtering() && settings().follow)
+        if (const auto item = DeckText::itemAt(text, cursor)) {
+            if (item->type.empty())
+                unknownItem(*item, text, docs);
+            else
+                edit = itemCard(*item, text, cursor, docs, mono);
+        }
 
     const std::pair<ItemSpec::Kind, const char*> families[] = {
-        {ItemSpec::Kind::Screen, "Screen items"},
-        {ItemSpec::Kind::Scene, "Scene items"},
-        {ItemSpec::Kind::Custom, "Slide items"},
+        {ItemSpec::Kind::Screen, "On the screen"},
+        {ItemSpec::Kind::Scene, "In the 3D scene"},
+        {ItemSpec::Kind::Custom, "Slide"},
     };
-    for (const auto& [kind, label] : families) {
-        if (!ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen))
-            continue;
-        for (const auto& spec : itemSpecs()) {
-            if (spec.kind != kind)
-                continue;
-            // placement keys are listed once above
-            auto skip = kind == ItemSpec::Kind::Screen ? placementFields()
-                                                       : std::set<std::string>{};
-            skip.insert(spec.type);
-            itemRow(spec.type, itemValueHint(spec.type), joined(spec.fields, skip), mono, px);
-            if (spec.type == "arrow") {
-                keyRow("  inside arrow:", joined(arrowFields()), mono, px);
-                apiRow("  from, to: [x, y]", "screen point", mono, px);
-                apiRow("  from, to: [x, y, z]", "world point", mono, px);
-                apiRow("  from, to: name", "item, param, snippet variable or placer", mono, px);
-                apiRow("  from, to: {follow: n}", "same as name", mono, px);
-            }
-            if (spec.type == "title")
-                apiRow("  color (title, latex, formula)", "name of a color param, tints the whole text", mono, px);
-            if (spec.type == "set")
-                apiRow("  color, fill_color, thickness, filled", "arrow or box, blended over the transition", mono, px);
-        }
-        if (kind == ItemSpec::Kind::Scene)
-            docRows(sceneKeys());
+    for (const auto& [kind, title] : families)
+        if (section(title, true))
+            for (const auto& spec : itemSpecs())
+                if (spec.kind == kind)
+                    if (auto e = itemRow(spec, text, cursor, docs, mono))
+                        edit = e;
+    if (section("Keys of every item on the screen", false))
+        keyList(docs.screen, mono);
+    if (section("Keys of every object of the 3D scene", false))
+        keyList(docs.scene, mono);
+    if (section("The deck file", false)) {
+        if (!filtering() && level() != Level::Words)
+            codeBlock(docs.example, mono);
+        for (const auto* keys : {&docs.file, &docs.frame, &docs.marks})
+            keyList(*keys, mono);
     }
+    if (section("config", false))
+        keyList(docs.config, mono);
+    return edit;
 }
 
-// shader stdlib
-// signatures are read from the files, so a new function shows up by itself;
-// only the descriptions are kept here
-
-const std::map<std::string, std::string>& stdlibFileDocs() {
-    static const std::map<std::string, std::string> d = {
-        {"camera.glsl", "rays for a 3D shader, and depth against polyscope's scene"},
-        {"colormap.glsl", "color maps and value remapping"},
-        {"complex.glsl", "complex numbers on vec2 (x real, y imaginary), domain coloring; includes colormap"},
-        {"noise.glsl", "hashes and procedural noise, no textures"},
-        {"plot.glsl", "curves, grids and axes in the data space set by \"view:\", widths in pixels"},
-        {"raymarch.glsl", "sphere tracing a float sceneSDF(vec3 p) you define; includes camera"},
-        {"sdf.glsl", "signed distances in 2D and 3D, and ways to combine them"},
-        {"slide.glsl", "fades and stages that follow the talk"},
-    };
-    return d;
-}
-
-const std::map<std::string, std::string>& stdlibFnDocs() {
-    static const std::map<std::string, std::string> d = {
-        // camera
-        {"lookAtRay", "ray from ro towards target, lens is the focal length"},
-        {"orbitRayAt", "camera around target, orbit = (yaw, pitch) in 0..1"},
-        {"orbitRayTarget", "orbit follows the cursor, a 3/4 view otherwise"},
-        {"orbitRay", "the same, around the origin"},
-        {"screenPoint", "this pixel on the slide, 0..1, y up"},
-        {"screenToLocal", "a slide point in this shader's uv"},
-        {"screenAspect", "the slide's width / height"},
-        {"polyscopeNDC", "this pixel in polyscope's device coordinates"},
-        {"polyscopeRay", "ray from polyscope's camera through this pixel; (px, ro, rd) for any pixel"},
-        {"polyscopeDepth", "a world point's depth as polyscope stores it"},
-        {"sceneDepthHere", "polyscope's depth here, 1 where nothing is drawn"},
-        {"visibleOverScene", "true when the point is in front of the 3D scene"},
-        {"sceneEyeDistance", "distance to the 3D scene along the view axis"},
-        {"sceneClearance", "negative in front of the 3D scene, positive behind"},
-        {"sceneOcclusion", "0 visible to 1 hidden, eased over fade"},
-        {"sceneWorldPos", "world position of the 3D scene's surface here"},
-        // colormap
-        {"viridis", "perceptual map, t in 0..1"},
-        {"magma", "perceptual map, t in 0..1"},
-        {"inferno", "perceptual map, t in 0..1"},
-        {"plasma", "perceptual map, t in 0..1"},
-        {"turbo", "rainbow map, most contrast, not uniform"},
-        {"grayscale", "black to white"},
-        {"coolwarm", "diverging map, zero at t = 0.5"},
-        {"cosinePalette", "custom palette from offset, amplitude, frequency, phase"},
-        {"remap", "v to 0..1 across [lo, hi]"},
-        {"signedRemap", "signed v to 0..1, zero at 0.5"},
-        {"hsv2rgb", "hue, saturation, value to rgb"},
-        {"isoline", "1 on the isolines of v, grad = length of its screen gradient"},
-        // complex
-        {"I", "the imaginary unit"},
-        {"ONE", "the real unit"},
-        {"cinv", "1 / a"},
-        {"cconj", "conjugate"},
-        {"carg", "argument"},
-        {"cabs", "modulus"},
-        {"clog", "principal logarithm"},
-        {"cpow", "power"},
-        {"mobius", "(az + b) / (cz + d)"},
-        {"domainColor", "hue = argument, brightness bands = modulus"},
-        {"domainColorGrid", "the same, with spokes argument lines per turn"},
-        // noise
-        {"hash11", "random 0..1 from a point"},
-        {"hash12", "random 0..1 from a point"},
-        {"hash13", "random 0..1 from a point"},
-        {"hash22", "random vec2 from a point"},
-        {"hash33", "random vec3 from a point"},
-        {"valueNoise", "smooth noise, 0..1"},
-        {"gradientNoise", "Perlin-style noise, -1..1"},
-        {"fbm", "octaves of noise, natural detail"},
-        {"ridgedFbm", "fbm with creases"},
-        {"domainWarp", "fbm warped by fbm, a flowing look"},
-        {"worley", "(nearest, second nearest) distance to cell points"},
-        {"curlNoise", "divergence-free 2D flow"},
-        // plot
-        {"inkClear", "an empty stack of layers"},
-        {"inkOver", "adds a layer under the previous ones"},
-        {"inkResolve", "the stack as the output color"},
-        {"sdGraph", "pixel distance to y = f(x), dfx = f'(x), px = iPixelXY()"},
-        {"stroke", "1 within width_px of the distance"},
-        {"dashMask", "dashes along x, d = (mark, gap) in pixels"},
-        {"gridAxis", "grid lines of one axis"},
-        {"gridMask", "grid lines every step"},
-        {"axesMask", "the lines x = 0 and y = 0"},
-        {"frameMask", "a border inside the rectangle lo..hi"},
-        {"dataAt", "a 1D data texture read over span"},
-        {"dataSlope", "its slope"},
-        {"inSpan", "1 inside span, soft at the ends"},
-        {"revealMask", "draws a curve on as u goes 0 -> 1"},
-        // raymarch
-        {"sceneSDF", "you define it, the scene's distance"},
-        {"MARCH_STEPS", "#define before the include to change"},
-        {"MARCH_MAX_DIST", "#define before the include to change"},
-        {"MARCH_EPS", "#define before the include to change"},
-        {"marchScene", "true on a hit, writes the hit point"},
-        {"marchDistance", "distance to the hit, MARCH_MAX_DIST if none"},
-        {"sceneNormal", "surface normal"},
-        {"softShadow", "0 shadowed to 1 lit, sharpness sets the penumbra"},
-        {"ambientOcclusion", "0 enclosed to 1 open"},
-        {"fresnel", "rim term, strongest at grazing angles"},
-        {"checker", "0 or 1 checkerboard"},
-        {"shadeDefault", "ready-made lighting with shadow and rim"},
-        // sdf
-        {"sdBox2", "half_size is half the width and height"},
-        {"sdNgon", "regular n-gon of circumradius r"},
-        {"sdTriangle", "from its three corners"},
-        {"sdArc", "ring wedge, sc = (sin, cos) of the half angle"},
-        {"sdPie", "pie slice, c = (sin, cos) of the half angle"},
-        {"sdPlane", "plane of normal n at offset h"},
-        {"sdTorus", "t = (major radius, minor radius)"},
-        {"sdCylinder", "along y, half height h"},
-        {"sdCappedCone", "from a (radius ra) to b (radius rb)"},
-        {"sdRoundCone", "capsule tapering from r1 to r2"},
-        {"sdEllipsoid", "semi-axes r, approximate"},
-        {"opSubtract", "b minus a"},
-        {"opSmoothUnion", "union with a fillet of size k"},
-        {"opShell", "hollow, thickness 2t"},
-        {"opRound", "rounds the edges by r"},
-        {"opRepeat", "tiles space with period c"},
-        {"opRepeat2", "tiles space with period c"},
-        {"opMirrorX", "mirror across x = 0"},
-        {"opRotateY", "rotate around y by a radians"},
-        {"opRotate2", "rotate by a radians"},
-        // slide
-        {"fadeIn", "0 -> 1 over the slide's first seconds"},
-        {"fadeInSmooth", "the same, eased"},
-        {"fadeOut", "1 -> 0 over the slide's first seconds"},
-        {"pulse", "rises over attack, falls over release"},
-        {"fadeInAt", "0 -> 1 over seconds once the keyframe is reached"},
-        {"fadeInAtSmooth", "the same, eased"},
-        {"onceAt", "0 before the keyframe, 1 from it on"},
-        {"betweenKeyframes", "1 from the first keyframe until the second"},
-        {"stageAfter", "slides since the keyframe, clamped to 0..count"},
-        {"stageAfterSmooth", "the same, blended over seconds"},
-        {"slideAlpha", "the deck's transition, multiply your color by it"},
-        {"shaderTime", "seconds since the shader appeared"},
-    };
-    return d;
-}
+// Functions of src/shaders. Their signatures are read from the files, so a new function appears without a text.
 
 struct StdlibEntry {
     std::string name, signature;
@@ -475,132 +614,36 @@ const std::vector<StdlibFile>& stdlib() {
     return files;
 }
 
-void stdlibTips(ImFont* mono, float px) {
-    if (!ImGui::CollapsingHeader("Standard library", ImGuiTreeNodeFlags_DefaultOpen))
+void stdlibTips(const DocTexts& docs, Mono mono) {
+    if (!section("Functions of slope", true))
         return;
-    prose("#include <file.glsl> for slope's own, #include \"file.glsl\" for the project's.");
-    if (stdlib().empty())
-        prose("The stdlib folder could not be read.");
+    if (!filtering())
+        wrapped(theme::Muted, "Write #include <file.glsl> to use a file of slope, and #include \"file.glsl\" for a file of the project.");
     ImGui::Indent();
     for (const auto& f : stdlib()) {
-        // searching looks inside every file, open or not
-        if (filter().IsActive())
-            ImGui::SetNextItemOpen(true);
-        const std::string header = "<" + f.file + ">";
-        if (!ImGui::CollapsingHeader(header.c_str()))
+        if (!section(("<" + f.file + ">").c_str(), false))
             continue;
-        if (auto it = stdlibFileDocs().find(f.file); it != stdlibFileDocs().end())
-            prose(it->second.c_str());
-        for (const auto& e : f.entries) {
-            auto it = stdlibFnDocs().find(e.name);
-            apiRow(e.signature.c_str(), it == stdlibFnDocs().end() ? "" : it->second.c_str(), mono, px);
-        }
+        if (!filtering() && level() != Level::Words)
+            wrapped(theme::Text, docs.stdlib.of("files", f.file));
+        const std::string name = std::filesystem::path(f.file).stem().string();
+        for (const auto& e : f.entries)
+            signatureRow(e.signature, docs.stdlib.of(name, e.name), mono);
     }
     ImGui::Unindent();
 }
 
-void shaderTips(ImFont* mono, float px) {
-    if (ImGui::CollapsingHeader("Inputs", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("out vec4 fragColor", "write the pixel's color here", mono, px);
-        apiRow("vec2 iResolution", "render size, in pixels", mono, px);
-        apiRow("float iAspect", "width / height", mono, px);
-        apiRow("float iTime", "seconds since the shader appeared", mono, px);
-        apiRow("float iTimeDelta", "seconds since the last frame", mono, px);
-        apiRow("int iFrame", "passes rendered so far (pass_per_frame per frame)", mono, px);
-        apiRow("vec4 iMouse", "xy cursor in pixels, zw last click", mono, px);
-        apiRow("vec2 iMouseNorm", "cursor in 0..1 across the shader, y up", mono, px);
-        apiRow("float iHovered", "1 while the cursor is over the shader", mono, px);
-        apiRow("vec4 iDate", "year, month, day, seconds since midnight", mono, px);
-        apiRow("vec4 iBackground", "the slide background colour", mono, px);
-        apiRow("uniform sampler2D name", "declare it yourself, bound by the deck's \"textures: {name: file}\"", mono, px);
-        apiRow("uniform vec2 name_size", "optional, its size in pixels", mono, px);
-        apiRow("sampler2D iChannel0..3", "textures set from C++", mono, px);
-        apiRow("vec3 iChannelResolution[4]", "their sizes, in pixels", mono, px);
-    }
-    if (ImGui::CollapsingHeader("Coordinates", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("vec2 iUV()", "0..1 across the shader, y up", mono, px);
-        apiRow("vec2 iUVc()", "centred, y in -1..1, x scaled by the aspect", mono, px);
-        apiRow("vec2 iWorld()", "the pixel in the world set by \"view:\"", mono, px);
-        apiRow("float iPixel()", "one pixel, in world units", mono, px);
-        apiRow("vec2 iPixelXY()", "one pixel, per axis", mono, px);
-    }
-    if (ImGui::CollapsingHeader("Slide time", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("float from_begin", "seconds since the show started", mono, px);
-        apiRow("float from_action", "seconds since the last slide change", mono, px);
-        apiRow("float slide_progress", "0 -> 1 across a slide change", mono, px);
-        apiRow("float transition_parameter", "0 -> 1 across this shader's intro or outro", mono, px);
-        apiRow("int absolute_frame_number", "current slide index", mono, px);
-        apiRow("int relative_frame_number", "slides since this shader appeared", mono, px);
-        apiRow("float slidePosition()", "continuous slide index", mono, px);
-    }
-    if (ImGui::CollapsingHeader("Keyframes", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("bool afterKeyframe(\"keyframe\")", "reached, and stays true", mono, px);
-        apiRow("bool beforeKeyframe(\"keyframe\")", "not reached yet", mono, px);
-        apiRow("bool atKeyframe(\"keyframe\")", "on that very slide", mono, px);
-        apiRow("float sinceKeyframe(\"keyframe\")", "eases 0 -> 1 as it is reached", mono, px);
-        apiRow("float duringKeyframe(\"keyframe\")", "eases 0 -> 1 -> 0 around it", mono, px);
-        apiRow("float duringKeyframe(\"from\", \"to\")", "the same, spanning both", mono, px);
-        apiRow("int slidesSinceKeyframe(\"keyframe\")", "slides since it was reached", mono, px);
-        apiRow("float secondsSinceKeyframe(\"keyframe\")", "0 until reached", mono, px);
-    }
-    stdlibTips(mono, px);
-    if (ImGui::CollapsingHeader("Notes", ImGuiTreeNodeFlags_DefaultOpen)) {
-        prose("Inputs, coordinates, slide time and keyframes are declared for you, unless the file starts with its own "
-              "\"#version\" line.");
-    }
-}
-
-void snippetTips(ImFont* mono, float px) {
-    if (ImGui::CollapsingHeader("Sections", ImGuiTreeNodeFlags_DefaultOpen)) {
-        codeBlock(R"(--- envelope
--- a value
-return math.sin(t.from_begin)
-
---- lattice
--- a table, one name per key
-return { z1 = complex(1, 0.5) }
-
---- wobble
--- a function
-return function(p, i)
-  return p + vec3(0, 0, envelope)
-end
-
---- fig/xrange
--- a name grouped with "/")",
-                  mono, px, "--");
-        prose("Sections read each other by name, in any order.");
-    }
-    if (ImGui::CollapsingHeader("Values", ImGuiTreeNodeFlags_DefaultOpen)) {
-        codeBlock(R"(return x, y, z
-return vec3(x, y, z)
-return {x, y, z})",
-                  mono, px, "--");
-        prose("The same vec3. At most 4 numbers.");
-    }
-    if (ImGui::CollapsingHeader("Slide time", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("t.from_begin", "seconds since the show started", mono, px);
-        apiRow("t.from_action", "seconds since the last slide change", mono, px);
-        apiRow("t.delta_time", "seconds since the last frame", mono, px);
-        apiRow("t.slide_progress", "0 -> 1 across a slide change", mono, px);
-        apiRow("t.transition_parameter", "the same, 0 -> 1 across a slide change", mono, px);
-        apiRow("t.absolute_frame_number", "current slide index", mono, px);
-        apiRow("t:slidePosition()", "continuous slide index", mono, px);
-    }
-    if (ImGui::CollapsingHeader("Keyframes", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("t:afterKeyframe(\"keyframe\")", "reached, and stays true", mono, px);
-        apiRow("t:beforeKeyframe(\"keyframe\")", "not reached yet", mono, px);
-        apiRow("t:atKeyframe(\"keyframe\")", "on that very slide", mono, px);
-        apiRow("t:sinceKeyframe(\"keyframe\")", "eases 0 -> 1 as it is reached", mono, px);
-        apiRow("t:duringKeyframe(\"keyframe\")", "eases 0 -> 1 -> 0 around it", mono, px);
-        apiRow("t:slidesSinceKeyframe(\"keyframe\")", "slides since it was reached", mono, px);
-        apiRow("t:secondsSinceKeyframe(\"keyframe\")", "0 until reached", mono, px);
-    }
-    if (ImGui::CollapsingHeader("Built-ins", ImGuiTreeNodeFlags_DefaultOpen)) {
-        apiRow("param(\"name\", default, min, max)", "a slider in the Tuner, saved to params.json", mono, px);
-        apiRow("vec2(x, y)  vec3(x, y, z)", "with :norm() :dot() :cross()", mono, px);
-        apiRow("complex(re, im)  cis(angle)", "with :abs() :arg() :conj()", mono, px);
-        apiRow("smoothstep, math, string", "plus Lua's own libraries", mono, px);
+void pageTips(const DocTexts::Page& page, Mono mono) {
+    if (level() == Level::Examples && !filtering() && section("Example", true))
+        codeBlock(page.example, mono);
+    for (const auto& s : page.sections) {
+        if (!section(s.title.c_str(), true))
+            continue;
+        if (!s.about.empty() && level() != Level::Words && !filtering())
+            wrapped(theme::Text, s.about);
+        for (const auto& [signature, does] : s.rows)
+            signatureRow(signature, does, mono);
+        if (!s.example.empty() && level() == Level::Examples && !filtering())
+            codeBlock(s.example, mono);
     }
 }
 
@@ -610,21 +653,36 @@ bool WritingTips::available(const std::filesystem::path& file) {
     return kindOf(file) != Kind::None;
 }
 
-void WritingTips::draw(const std::filesystem::path& file, ImFont* mono, float px) {
-    filterBox();
+std::optional<Edit> WritingTips::draw(const std::filesystem::path& file, const std::string& text, size_t cursor,
+                                      ImFont* font, float px) {
+    const DocTexts& docs = DocTexts::get();
+    const Mono mono{font, px};
+    topBar(kindOf(file) == Kind::Deck);
+    std::optional<Edit> edit;
+    // the top bar stays in place when you scroll
+    ImGui::BeginChild("texts");
+    ImGui::Indent(8);
+    wrapped(kWrong, docs.error);
     switch (kindOf(file)) {
     case Kind::Deck:
-        deckTips(mono, px);
+        edit = deckTips(text, cursor, docs, mono);
         break;
     case Kind::Shader:
-        shaderTips(mono, px);
+        pageTips(docs.shader, mono);
+        stdlibTips(docs, mono);
         break;
     case Kind::Snippet:
-        snippetTips(mono, px);
+        pageTips(docs.snippet, mono);
+        break;
+    case Kind::Python:
+        pageTips(docs.python, mono);
         break;
     case Kind::None:
         break;
     }
+    ImGui::Unindent(8);
+    ImGui::EndChild();
+    return edit;
 }
 
 } // namespace slope

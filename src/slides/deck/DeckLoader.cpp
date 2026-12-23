@@ -6,8 +6,10 @@
 #include "slides/deck/items/DeckItem.h"
 #include "slides/deck/items/ShaderItem.h"
 #include "slides/deck/items/JsonRead.h"
+#include "slides/deck/items/ProjectNames.h"
 #include "slides/core/Slideshow.h"
 #include "slides/ui/FileEditor.h"
+#include "slides/ui/NewProject.h"
 #include "content/screen_primitives/text/LateX.h"
 #include "content/screen_primitives/shapes/Shape2D.h"
 #include "content/screen_primitives/shapes/Stack2D.h"
@@ -137,10 +139,31 @@ void DeckLoader::loadLatexResources() {
 }
 
 void DeckLoader::init(const std::string& project_name, path deck_file, int argc, char** argv) {
+    // without a deck, a window creates one first
+    NewProject::Args args(argv, argv + argc);
+    std::vector<char*> pointers;
+    if (NewProject::needed(args, deck_file)) {
+        Slideshow::openWindow();
+        const auto folder = NewProject::ask(args, deck_file);
+        if (!folder)
+            std::exit(0);
+        args = NewProject::withFolder(args, *folder);
+        next_command = NewProject::command(args);
+        for (auto& a : args)
+            pointers.push_back(a.data());
+        argc = int(pointers.size());
+        pointers.push_back(nullptr);
+        argv = pointers.data();
+    }
+
     owned_show = std::make_unique<Slideshow>();
     owned_show->init(project_name, argc, argv);
     if (owned_show->helpWanted())
         return;
+    if (Options::ExportMode && !io::file_exists(formatPath(deck_file))) {
+        std::cerr << "There is no deck file " << formatPath(deck_file) << std::endl;
+        std::exit(1);
+    }
     init(deck_file);
 }
 
@@ -170,6 +193,8 @@ void DeckLoader::run() {
         show.onFrame = [this, &show] { hotReload(show); };
     }
     show.run();
+    if (!next_command.empty())
+        std::cout << "\nTo open this deck again, run\n\n    " << next_command << "\n" << std::endl;
 }
 
 void DeckLoader::registerObject(const std::string& name, const ObjectFactory& factory) {
@@ -678,10 +703,14 @@ void DeckLoader::buildImpl(SlideManager& show) {
     if (!source.contains("slides") || !source["slides"].is_array())
         throw std::runtime_error("deck file must contain a top-level \"slides\" array");
     auto reserved = [](const std::string& key) {
-        for (const auto& [k, doc] : deckTopLevelKeys())
-            if (k == key) return true;
-        return false;
+        return deckTopLevelKeys().count(key) > 0;
     };
+    std::vector<std::string> objects;
+    for (const auto& [name, o] : object_registry) objects.push_back(name);
+    for (const auto& [name, o] : instantiated_objects) objects.push_back(name);
+    for (const auto& [name, o] : group_registry) objects.push_back(name);
+    for (const auto& [name, o] : instantiated_groups) objects.push_back(name);
+    ProjectNames::setObjects(std::move(objects));
     sun_items.clear();
     applyDeckConfig();
     loadLatexResources();

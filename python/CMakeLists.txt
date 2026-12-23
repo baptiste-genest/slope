@@ -33,6 +33,8 @@ install(TARGETS _slope LIBRARY DESTINATION slope COMPONENT python)
 # read at run time, found next to the module once installed
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/shaders/ DESTINATION slope/shaders COMPONENT python
         FILES_MATCHING PATTERN "*.glsl")
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/docs/ DESTINATION slope/docs COMPONENT python
+        FILES_MATCHING PATTERN "*.yaml")
 install(DIRECTORY ${SLOPE_QUERY_BUILD_DIR}/ DESTINATION slope/queries COMPONENT python
         FILES_MATCHING PATTERN "*.scm")
 

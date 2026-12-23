@@ -1,0 +1,28 @@
+# keys of every item on the screen
+screen:
+  id: name | | Name of the item, for set, remove, arrow and others.
+  at: label, place or [x, y] | | Place of the item. Prefer a label, because you can drag it with Ctrl + click. The places are TOP, CENTER, BOTTOM, LEFT, RIGHT, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT and BOTTOM_RIGHT. | labels
+  below: name of an item | | Puts it below this item. Leave it empty for the item before. | items
+  above: name of an item | | Puts it above this item. | items
+  right_of: name of an item | | Puts it on the right of this item. | items
+  left_of: name of an item | | Puts it on the left of this item. | items
+  padding: number | 0.01 | Space between the two items.
+  follow: name | | Puts it on a point that moves, from a param or a snippet. | snippets
+  offset: "[x, y] | [0, 0] | Distance from its place. The width and the height of the slide are 1."
+  on: plane | | Puts it on a plane of the 3D scene. Press T to move the plane. | transforms
+  two_sided: true or false | false | On a plane, shows it from behind too.
+  alpha: 0 to 1 | 1 | Opacity.
+  rot: degrees | 0 | Angle.
+  zoom: number | 1 | Size. It can change during a transition.
+  depth: whole number | 0 | An item with a larger number is in front.
+  group: name | | Name shared by several items, to remove them together.
+
+# keys of every object of the 3D scene
+scene:
+  id: name | | Name of the object, for set, remove, arrow and others.
+  at: label | | Place of the object. Press T to move it in the scene. | transforms
+  transform: map or name | | Moves the object with snippets, given by pos, scale, axis and angle. For an object that does not move, use at. | snippets
+  alpha: 0 to 1 | 1 | Opacity. The shadow gets lighter too.
+  color: color or param | | Color of the object. With a name such as palette/bunny, you edit it in the Tuner. | colors
+  no_shadow: "| | The object does not cast a shadow. It still receives the shadows of other objects."
+  group: name | | Name shared by several objects, to remove them together.

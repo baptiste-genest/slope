@@ -55,19 +55,8 @@ struct ItemSpec {
 // Placement keys, shared by every screen item.
 const std::set<std::string>& placementFields();
 
-// A deck key and a description of what it takes, in the order shown to the author.
-using KeyDoc = std::vector<std::pair<std::string, std::string>>;
-
 // Top-level keys of the deck. Any other top-level list is a named group.
-const KeyDoc& deckTopLevelKeys();
-// Keys of a "- frame:" entry in "slides".
-const KeyDoc& frameKeys();
-// Settings read from the top-level "config:" map.
-const KeyDoc& deckConfigKeys();
-// Keys that several scene items share.
-const KeyDoc& sceneKeys();
-// Description of what the key of an item type takes, for example "tex formula" for "formula:". Empty if unknown.
-std::string itemValueHint(const std::string& type);
+const std::set<std::string>& deckTopLevelKeys();
 
 // Every known item type, in the order used by DeckLoader::addItem.
 const std::vector<ItemSpec>& itemSpecs();

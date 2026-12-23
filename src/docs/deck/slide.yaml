@@ -1,0 +1,141 @@
+arrow:
+  value: a new name, or a map with from and to
+  does: Arrow on the slide. With only a name, you move its ends in the Tuner.
+  keys:
+    from: "[x, y], [x, y, z] or name | [0.4, 0.5] | Start of the arrow. With the name of an item, it follows the item. | items"
+    to: "[x, y], [x, y, z] or name | [0.6, 0.5] | End of the arrow. | items"
+    from_offset: "[x, y] | [0, 0] | Distance between the start and its place."
+    to_offset: "[x, y] | [0, 0] | Distance between the end and its place."
+    bend: number | 0 | Bends the arrow. A negative number bends it to the other side.
+    head: number or false | 0.015 | Size of the head. With false, it is a simple line.
+    margin: number | 0.01 | Space between the arrow and the items.
+    thickness: pixels | 3 | Width of the line.
+    color: color or param | black | Color of the arrow. | colors
+  example: |
+    - arrow: link  # move its ends in the Tuner
+    - arrow: {from: intro, to: figure}
+    - arrow:
+        from: intro
+        to: figure
+        bend: 0.3
+        color: palette/arrow  # edit it in the Tuner
+
+sun:
+  value: name, snippet, [x, y, z] or none | suns
+  does: Light that casts shadows in the 3D scene. The next frames keep it. A new name creates a sun that you edit in the Tuner.
+  keys:
+    from: "[x, y, z] | [1, -1, 2] | First direction of a new sun. After that, edit it in the Tuner."
+    darkness: 0 to 1, or name | 0.5 | Darkness of the shadows. With 0 there is no shadow, with 1 it is black. | snippets
+    softness: number or name | 1 | Blur of the edges of the shadows. With 0, they are sharp. | snippets
+    floor: none, auto or height | none | Invisible floor that receives the shadows. With auto, it is under the lowest object when the slide starts. | snippets
+    floor_up: "[x, y, z] | | Direction above the floor. The default is the vertical direction of the camera."
+    fly: seconds or true | 0 | Time to move from the previous sun. With true, it takes 1 second. With 0, the shadows fade.
+    only_here: "| | The next frames go back to the previous sun."
+  example: |
+    - sun: morning  # edit it in the Tuner
+    - step
+    - sun: evening
+      fly: 2  # moves there in 2 seconds
+      only_here
+
+camera:
+  value: name of a view | cameras
+  does: Moves the 3D camera to a view. Press C to save the current view.
+  keys:
+    fly: seconds or true | false | Time to move from the previous view. With true, it takes 1 second.
+  example: |
+    - camera: front
+    - step
+    - camera: side
+      fly: 2  # moves there in 2 seconds
+
+set:
+  value: name of an item | items
+  does: Changes an item that is already on the slide. Write only what changes.
+  keys:
+    reveal: START, END, line or label | | Shows a code or an algorithm up to this line.
+    focus: "[first, last] or region | | Dims the other lines of a code or an algorithm."
+    color: color or param | | New color of an arrow or a box. | colors
+    fill_color: color or param | | New color inside a box. | colors
+    thickness: pixels | | New line width of an arrow or a box.
+    filled: true or false | | Fills the box. With false, the box is empty.
+  example: |
+    - step
+    - set: intro
+      at: intro_small  # moves to another label
+    - set: figure
+      alpha: 0.3
+
+replace:
+  value: name of an item | items
+  does: Replaces an item with another one, at the same place.
+  keys:
+    with: name or item | | The new item. | items
+  example: |
+    - step
+    - replace: intro
+      with: {latex: Other text}
+
+remove:
+  value: name, or a list of names | items
+  does: Removes items from the slide.
+  example: |
+    - step
+    - remove: intro
+    - remove: [title, figure]
+
+box:
+  value: list of items
+  does: Rectangle around its items. It follows them when they move.
+  keys:
+    padding: number | 0.02 | Space around the items.
+    padx: number | | Space on the left and on the right.
+    pady: number | | Space above and below.
+    pad_left: number | | Space on the left.
+    pad_right: number | | Space on the right.
+    pad_top: number | | Space above.
+    pad_bot: number | | Space below.
+    thickness: pixels | 3 | Width of the line.
+    color: color or param | black | Color of the line. | colors
+    filled: true or false | false | Fills the box.
+    fill_color: color or param | | Color inside the box. It also fills it. | colors
+  example: |
+    - box:
+        - latex: The result
+          at: result
+        - formula: a^2 + b^2 = c^2
+          below:
+      color: palette/box  # edit it in the Tuner
+      fill_color: palette/box_fill
+
+stack:
+  value: list of items
+  does: Column of items, one below the other.
+  keys:
+    spacing: number | 0.015 | Space between two items.
+    align: left, center or right | left | Side where the items are aligned.
+  example: |
+    - stack:
+        - latex: First
+        - latex: Second
+        - step
+        - latex: Third, on the next slide
+      at: ideas
+
+keyframe:
+  value: a new name
+  does: Gives a name to this slide. Snippets and shaders can use the name to move or show something from here.
+  example: |
+    - step
+    - keyframe: result
+    - latex: The result
+    # goes from 0 to 1 here, and stays at 1
+    # in a snippet: t.sinceKeyframe("result")
+    # in a shader: sinceKeyframe("result")
+
+pause:
+  value: seconds
+  does: Goes to the next slide after this time.
+  example: |
+    - step
+    - pause: 3  # then goes to the next slide

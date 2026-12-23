@@ -1,4 +1,5 @@
 #include "slides/deck/items/DeckItem.h"
+#include "slides/deck/items/DeckText.h"
 #include <algorithm>
 #include "spdlog/spdlog.h"
 #include <exception>
@@ -37,93 +38,9 @@ const std::set<std::string>& placementFields() {
     return f;
 }
 
-const KeyDoc& deckTopLevelKeys() {
-    static const KeyDoc k = {
-        {"slides", "the frames, in order"},
-        {"template", "items put on every frame"},
-        {"config", "layout settings"},
-        {"snippets", "Lua file, or a list of them"},
-        {"preamble", "latex lines put before every latex and formula"},
-        {"commands", "tex file of macros, commands.tex by default"},
-        {"latex", "json of latex for load:, latex.json by default"},
-    };
+const std::set<std::string>& deckTopLevelKeys() {
+    static const std::set<std::string> k = {"slides", "template", "config", "snippets", "preamble", "commands", "latex"};
     return k;
-}
-
-const KeyDoc& frameKeys() {
-    static const KeyDoc k = {
-        {"frame", "the items of one slide"},
-        {"same_title", "true keeps the previous title"},
-        {"no_template", "true leaves the template out"},
-        {"skip", "true skips all slides in frame"},
-    };
-    return k;
-}
-
-const KeyDoc& deckConfigKeys() {
-    static const KeyDoc k = {
-        {"title_scale", "title size, 1.5 by default"},
-        {"latex_scale", "text size, 1 by default"},
-        {"box_roundness", "box corners, 1 by default"},
-        {"margin", "gap kept by TOP_LEFT and the other corners, a number or [x, y]"},
-        {"top", "[x, y] of the TOP label, 0 to 1"},
-        {"center", "[x, y] of the CENTER label"},
-        {"bottom", "[x, y] of the BOTTOM label"},
-        {"sun", "name of the sun used by every slide, or {name, darkness, softness, floor, floor_up}. Edit it in the Tuner, group sun"},
-    };
-    return k;
-}
-
-const KeyDoc& sceneKeys() {
-    static const KeyDoc k = {
-        {"transform", "map of the keys below, or a param or snippet name"},
-        {"  pos", "[x, y, z], or name"},
-        {"  scale", "a number, or [x, y, z], or name"},
-        {"  axis", "[x, y, z] or name, rotation axis, z by default"},
-        {"  angle", "a number, or name, in degrees"},
-        {"color", "[r, g, b], \"#rrggbb\", or name"},
-        {"normalize", "scale and reduce mesh or cloud"},
-        {"no_shadow", "the object casts no shadow. Written without a value"},
-    };
-    return k;
-}
-
-std::string itemValueHint(const std::string& type) {
-    static const std::map<std::string, std::string> hints = {
-        {"title", "text"},
-        {"latex", "latex text"},
-        {"formula", "tex formula"},
-        {"load", "latex.json key"},
-        {"code", "source file"},
-        {"algo", "algorithm file"},
-        {"image", "image file"},
-        {"gif", "gif file"},
-        {"video", "video file"},
-        {"webcam", "device"},
-        {"shader", "fragment shader file"},
-        {"board", "board name"},
-        {"plot", "curve name"},
-        {"scatter", "cloud name"},
-        {"legend", "board name"},
-        {"mesh", "mesh file"},
-        {"surface", "snippet function"},
-        {"curve", "snippet function"},
-        {"point", "snippet or [x, y, z]"},
-        {"cloud", "point cloud file, .ply or .obj"},
-        {"keyframe", "keyframe name"},
-        {"remove", "id or [ids]"},
-        {"set", "id"},
-        {"replace", "id, with: id or an item"},
-        {"object", "C++ object name"},
-        {"arrow", "map, keys below"},
-        {"box", "[items]"},
-        {"stack", "[items]"},
-        {"camera", "camera view name"},
-        {"sun", "light that casts shadows. Takes a name to edit in the Tuner, a snippet, [x, y, z] or none. The next frames keep it, unless you write only_here under it"},
-        {"pause", "seconds"},
-    };
-    auto it = hints.find(type);
-    return it == hints.end() ? std::string() : it->second;
 }
 
 const std::vector<ItemSpec>& itemSpecs() {
@@ -175,6 +92,15 @@ std::string screenItemTypes() {
     return list;
 }
 
+// ", did you mean ...?" when a key of the item looks like this one.
+static std::string suggestion(const std::string& key, const ItemSpec& spec) {
+    std::vector<std::string> keys(spec.fields.begin(), spec.fields.end());
+    if (spec.type == "arrow")
+        keys.insert(keys.end(), arrowFields().begin(), arrowFields().end());
+    const std::string near = DeckText::closest(key, keys);
+    return near.empty() ? "" : ", did you mean \"" + near + "\"?";
+}
+
 void warnUnknownKeys(const json& item) {
     const ItemSpec* spec = findItemSpec(item);
     if (!spec)
@@ -183,7 +109,7 @@ void warnUnknownKeys(const json& item) {
     const bool flat_arrow = spec->type == "arrow" && !item["arrow"].is_object();
     for (const auto& [key, val] : item.items())
         if (key != spec->type && !spec->fields.count(key) && !(flat_arrow && arrowFields().count(key)))
-            deckWarn("ignored key \"{}\" on a \"{}\" item", key, spec->type);
+            deckWarn("ignored key \"{}\" on a \"{}\" item{}", key, spec->type, suggestion(key, *spec));
 }
 
 } // namespace slope

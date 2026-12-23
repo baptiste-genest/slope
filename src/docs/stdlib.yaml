@@ -1,0 +1,135 @@
+# texts of the functions in src/shaders
+files:
+  camera.glsl: Rays for a 3D shader, and depth of the 3D scene.
+  colormap.glsl: Color maps.
+  complex.glsl: Complex numbers, written as vec2. It also has the color maps.
+  noise.glsl: Random numbers and noise.
+  plot.glsl: Curves, grids and axes, in the world given by "view". Widths are in pixels.
+  raymarch.glsl: Draws a 3D shape from a function sceneSDF(vec3 p) that you write. It also has the camera.
+  sdf.glsl: Distances to 2D and 3D shapes, and ways to combine shapes.
+  slide.glsl: Effects that follow the slides.
+
+camera:
+  lookAtRay: Ray from ro to target. A larger lens zooms in.
+  orbitRayAt: Camera that turns around target. orbit is two angles from 0 to 1.
+  orbitRayTarget: Camera that turns around target with the mouse.
+  orbitRay: Camera that turns around the origin with the mouse.
+  screenPoint: Place of this pixel on the slide, from 0 to 1, with y up.
+  screenToLocal: Gives the iUV() of a point of the slide.
+  screenAspect: Width of the slide divided by its height.
+  polyscopeNDC: Place of this pixel for the 3D scene, from -1 to 1.
+  polyscopeRay: Ray of the camera of the 3D scene.
+  polyscopeDepth: Depth of a point in the 3D scene.
+  sceneDepthHere: Depth of the 3D scene at this pixel. 1 when there is nothing.
+  visibleOverScene: True when the point is in front of the 3D scene.
+  sceneEyeDistance: Distance from the camera to the 3D scene.
+  sceneClearance: Negative in front of the 3D scene, positive behind it.
+  sceneOcclusion: 0 when the point is visible, 1 when the 3D scene hides it.
+  sceneWorldPos: Point of the 3D scene at this pixel.
+
+colormap:
+  viridis: Color map from blue to yellow. t goes from 0 to 1.
+  magma: Color map from black to pink and white. t goes from 0 to 1.
+  inferno: Color map from black to orange and yellow. t goes from 0 to 1.
+  plasma: Color map from blue to pink and yellow. t goes from 0 to 1.
+  turbo: Color map with all the colors. t goes from 0 to 1.
+  grayscale: From black to white. t goes from 0 to 1.
+  coolwarm: From blue to red, for signed values. The middle is t = 0.5.
+  cosinePalette: Color map that you make with four colors.
+  remap: Changes a value between lo and hi into a value from 0 to 1.
+  signedRemap: Changes a signed value into a value from 0 to 1. Zero becomes 0.5.
+  hsv2rgb: Color from hue, saturation and value.
+  isoline: 1 on the lines where v is constant, 0 elsewhere.
+
+complex:
+  I: The number i.
+  ONE: The number 1.
+  cinv: 1 / a
+  cconj: Conjugate.
+  carg: Angle.
+  cabs: Length.
+  clog: Logarithm.
+  cpow: Power.
+  mobius: "(az + b) / (cz + d)"
+  domainColor: Color of a complex number. The hue is its angle.
+  domainColorGrid: Color of a complex number, with lines where its angle is constant.
+
+noise:
+  hash11: Random number from 0 to 1.
+  hash12: Random number from 0 to 1.
+  hash13: Random number from 0 to 1.
+  hash22: Two random numbers from 0 to 1.
+  hash33: Three random numbers from 0 to 1.
+  valueNoise: Smooth noise from 0 to 1.
+  gradientNoise: Smooth noise from -1 to 1.
+  fbm: Noise with small details, like clouds.
+  ridgedFbm: Noise with sharp lines, like mountains.
+  domainWarp: Noise that looks like a fluid.
+  worley: Distances to the two closest points of a random set.
+  curlNoise: Random 2D flow with zero divergence.
+
+plot:
+  inkClear: An empty drawing.
+  inkOver: Adds a layer below the others.
+  inkResolve: Color of the drawing, for fragColor.
+  sdGraph: Distance in pixels to the curve y = f(x). dfx is the slope, px is iPixelXY().
+  stroke: 1 on a line of this width, 0 elsewhere.
+  dashMask: Makes dashes. d is the length of a dash and of a gap, in pixels.
+  gridAxis: Lines of the grid in one direction.
+  gridMask: Lines of the grid.
+  axesMask: The lines x = 0 and y = 0.
+  frameMask: A border around the rectangle from lo to hi.
+  dataAt: Value of the data at x. The data is an image with one line.
+  dataSlope: Slope of the data at x.
+  inSpan: 1 inside span, 0 outside.
+  revealMask: Draws a curve little by little when u goes from 0 to 1.
+
+raymarch:
+  sceneSDF: You write this function. It gives the distance from a point to the shape.
+  MARCH_STEPS: Largest number of steps. Use define before the include to change it.
+  MARCH_MAX_DIST: Largest distance. Use define before the include to change it.
+  MARCH_EPS: Precision. Use define before the include to change it.
+  marchScene: True when the ray touches the shape. It also gives the point.
+  marchDistance: Distance to the shape along the ray.
+  sceneNormal: Normal of the shape at a point.
+  softShadow: 0 in the shadow, 1 outside. A larger sharpness gives sharper edges.
+  ambientOcclusion: 0 in a corner, 1 in the open.
+  fresnel: Light on the border of the shape.
+  checker: Squares of 0 and 1.
+  shadeDefault: Complete light, with shadows.
+
+sdf:
+  sdBox2: Rectangle. half_size is half of its size.
+  sdNgon: Polygon with n equal sides.
+  sdTriangle: Triangle from its three corners.
+  sdArc: Part of a ring. sc is the sine and the cosine of half of its angle.
+  sdPie: Part of a disk. c is the sine and the cosine of half of its angle.
+  sdPlane: Plane with normal n, at distance h.
+  sdTorus: Torus. t is its large and its small radius.
+  sdCylinder: Cylinder along y. h is half of its height.
+  sdCappedCone: Cone from a, with radius ra, to b, with radius rb.
+  sdRoundCone: Cone with round ends, with radius r1 then r2.
+  sdEllipsoid: Ellipsoid. r is its three radii.
+  opSubtract: Removes a from b.
+  opSmoothUnion: Joins two shapes smoothly. A larger k is smoother.
+  opShell: Keeps only a thin layer of the shape.
+  opRound: Makes the edges round.
+  opRepeat: Repeats the shape. c is the distance between two copies.
+  opRepeat2: Repeats a 2D shape. c is the distance between two copies.
+  opMirrorX: Copies the shape on the other side of x = 0.
+  opRotateY: Rotates around y. The angle is in radians.
+  opRotate2: Rotates in 2D. The angle is in radians.
+
+slide:
+  fadeIn: Goes from 0 to 1 when the slide starts.
+  fadeInSmooth: Goes from 0 to 1 when the slide starts, with a smooth start and end.
+  fadeOut: Goes from 1 to 0 when the slide starts.
+  pulse: Goes from 0 to 1, then back to 0.
+  fadeInAt: Goes from 0 to 1 at a keyframe.
+  fadeInAtSmooth: Goes from 0 to 1 at a keyframe, with a smooth start and end.
+  onceAt: 0 before the keyframe, 1 after. It jumps, and sinceKeyframe is smooth.
+  betweenKeyframes: 1 between two keyframes, 0 elsewhere. It jumps, and duringKeyframe is smooth.
+  stageAfter: Number of slides since the keyframe, at most count.
+  stageAfterSmooth: Number of slides since the keyframe, at most count. It changes smoothly.
+  slideAlpha: Opacity during a slide change. Multiply your color by it.
+  shaderTime: Seconds since the shader appeared.

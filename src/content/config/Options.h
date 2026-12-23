@@ -80,6 +80,8 @@ struct Options {
     static std::string ShaderPath;
     /// Folder with one <language>.scm file per declared language
     static std::string QueryPath;
+    /// Folder with the texts of the Documentation panel
+    static std::string DocPath;
 
     ///Window size in pixels
     static size_t ScreenResolutionWidth;

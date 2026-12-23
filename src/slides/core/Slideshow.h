@@ -59,6 +59,9 @@ public:
     // Runs the show until the window is closed.
     void run();
 
+    // Opens the window, or resizes it when it is open.
+    static void openWindow();
+
     // True when the command line asked for the help text.
     bool helpWanted() const { return help_wanted; }
 

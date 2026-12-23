@@ -1,0 +1,81 @@
+mesh:
+  value: mesh file | meshes
+  does: 3D surface read from a file.
+  keys:
+    smooth: true or false | true | Smooth shading. With false, you see the faces.
+    normalize: true or false | false | Centers the mesh and scales it to size 1.
+  example: |
+    - mesh: bunny.obj
+      at: bunny  # press T to move it
+      normalize: true
+      color: palette/bunny  # edit it in the Tuner
+    - mesh: planet.obj
+      transform: {pos: orbit, angle: spin}  # snippets
+      alpha: 0.5
+
+cloud:
+  value: point cloud file | clouds
+  does: 3D points read from a file.
+  keys:
+    radius: number or name | | Size of the points. | snippets
+    normalize: true or false | false | Centers the points and scales them to size 1.
+  example: |
+    - cloud: scan.ply
+      at: scan  # press T to move it
+      normalize: true
+      radius: point_radius  # a snippet or a param
+      color: palette/scan  # edit it in the Tuner
+
+point:
+  value: "[x, y, z] or snippet | snippets"
+  does: Ball in the scene. With a snippet, it can move.
+  keys:
+    radius: number | 0.05 | Radius of the ball.
+  example: |
+    - point: orbit  # a snippet, so the ball can move
+      color: palette/ball  # edit it in the Tuner
+      no_shadow
+
+surface:
+  value: snippet function | snippets
+  does: 3D surface given by a function of (u, v).
+  keys:
+    u: "[min, max] | [0, 1] | Range of u."
+    v: "[min, max] | [0, 1] | Range of v."
+    resolution: number or [u, v] | 64 | Number of steps in u and v.
+    closed: true, false or [u, v] | false | Joins the two ends.
+    smooth: true or false | true | Smooth shading. With false, you see the faces.
+  example: |
+    - surface: wave  # a function in a snippet
+      at: wave  # press T to move it
+      u: [-1, 1]
+      v: [-1, 1]
+      resolution: [96, 32]
+      color: palette/wave  # edit it in the Tuner
+
+curve:
+  value: snippet function | snippets
+  does: 3D curve given by a function of one number.
+  keys:
+    u: "[min, max] | [0, 1] | Range of the number."
+    resolution: number | 200 | Number of segments.
+    closed: true or false | false | Joins the two ends.
+    radius: number | | Radius of the tube.
+  example: |
+    - curve: helix  # a function in a snippet
+      at: helix  # press T to move it
+      u: [0, 12.56]
+      resolution: 400
+      color: palette/helix  # edit it in the Tuner
+
+object:
+  value: name of a C++ or Python object | objects
+  does: Object that the C++ or Python code registers with registerObject.
+  keys:
+    uniforms: list or map | | Values that the shader reads, when the object is a shader. | params
+    textures: map | | Images that the shader reads, when the object is a shader.
+    view: number or name | | Half of the height that the shader shows, when the object is a shader. | snippets
+  example: |
+    - object: bunny  # the name given to registerObject
+    - step
+    - keyframe: wave  # the code can start an animation here

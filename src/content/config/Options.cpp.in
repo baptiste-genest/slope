@@ -21,6 +21,7 @@ std::string Options::PathToFFPROBE = "@SLOPE_FFPROBE@";
 std::string Options::CodeFont;
 std::string Options::ShaderPath = "@SLOPE_SHADER_PATH@";
 std::string Options::QueryPath = "@SLOPE_QUERY_PATH@";
+std::string Options::DocPath = "@PROJECT_SOURCE_DIR@/src/docs/";
 
 size_t Options::PDFtoPNGDensity = 1440;
 

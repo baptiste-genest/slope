@@ -219,6 +219,8 @@ public:
     static bool drive(const std::string& name, const json& value);
     // True when the file contains a value for this name, even if it is not declared.
     static bool isSaved(const std::string& name);
+    // Names of all the parameters.
+    static std::vector<std::string> names();
     // Value in the shape used in the file, or null when the name is unknown.
     static json valueOf(const std::string& name);
     // Declares a 2D vector.

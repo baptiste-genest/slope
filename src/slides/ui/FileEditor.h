@@ -1,5 +1,7 @@
 #pragma once
 
+#include "slides/deck/items/DeckText.h"
+#include <optional>
 #include "libslope.h"
 #include "slides/ui/WindowManager.h"
 #include "content/screen_primitives/text/Code.h"
@@ -110,6 +112,10 @@ private:
     bool indent_pending = false;
     // Text that a filtered key stands for, such as spaces for a Tab in yaml.
     std::string pending_insert;
+    // Change asked by a click in the documentation panel, applied at the next callback.
+    std::optional<DeckText::Edit> pending_edit;
+    // Place of the cursor in the buffer.
+    size_t cursor = 0;
     // Set when Ctrl+/ was pressed. It is applied at the next callback.
     bool comment_pending = false;
     // Set when Tab or Shift+Tab was pressed. It is applied at the next callback.

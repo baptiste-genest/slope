@@ -119,7 +119,9 @@ int slope::parseCLI(int argc, char** argv) {
     slope::Options::ProjectViewsPath = normalizedDir(slope::path(slope::Options::ProjectPath) / "views");
 
     // absolute, or formatPath would read a cache file from inside the project
-    slope::Options::CachePath = normalizedDir(std::filesystem::absolute(std::filesystem::path(argv[0]).parent_path() / "slope_cache"));
+    // python -m slope has no program file, so its cache goes in the project
+    const path program_folder = argv[0][0] ? path(argv[0]).parent_path() : path(Options::ProjectPath);
+    slope::Options::CachePath = normalizedDir(std::filesystem::absolute(program_folder / "slope_cache"));
 
     // created upfront, a deck that writes to neither used to get no views/
     // ProjectDataPath is left alone, creating it would mask a typo'd path

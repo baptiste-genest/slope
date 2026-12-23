@@ -1,30 +1,14 @@
 #include "slides/deck/items/SunItems.h"
 #include "content/authoring/Params.h"
 #include "slides/deck/items/DeckItem.h"
+#include "slides/deck/items/DeckText.h"
 #include "slides/deck/items/JsonRead.h"
 #include <algorithm>
 #include <cctype>
-#include <numeric>
 
 namespace slope {
 
 using nlohmann::json;
-
-// Edit distance between a and b.
-static int typos(const std::string& a, const std::string& b) {
-    std::vector<int> row(b.size() + 1);
-    std::iota(row.begin(), row.end(), 0);
-    for (size_t i = 1; i <= a.size(); i++) {
-        int diagonal = row[0];
-        row[0] = int(i);
-        for (size_t j = 1; j <= b.size(); j++) {
-            const int above = row[j];
-            row[j] = std::min({above + 1, row[j - 1] + 1, diagonal + (a[i - 1] != b[j - 1])});
-            diagonal = above;
-        }
-    }
-    return row.back();
-}
 
 // "mornign" is a typo of "morning", but sun1 and sun2 are different names
 static bool looksLike(const std::string& a, const std::string& b) {
@@ -33,7 +17,7 @@ static bool looksLike(const std::string& a, const std::string& b) {
         return s;
     };
     const std::string x = letters(a), y = letters(b);
-    return x != y && std::min(x.size(), y.size()) >= 4 && typos(x, y) <= 2;
+    return x != y && std::min(x.size(), y.size()) >= 4 && DeckText::distance(x, y) <= 2;
 }
 
 static LiveVec readDirection(const json& v, const std::string& what) {

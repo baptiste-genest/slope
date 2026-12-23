@@ -174,6 +174,9 @@ install(TARGETS slope
 install(DIRECTORY src/shaders/ DESTINATION share/slope/shaders
         FILES_MATCHING PATTERN "*.glsl")
 
+install(DIRECTORY src/docs/ DESTINATION share/slope/docs
+        FILES_MATCHING PATTERN "*.yaml")
+
 install(DIRECTORY ${SLOPE_QUERY_BUILD_DIR}/ DESTINATION share/slope/queries
         FILES_MATCHING PATTERN "*.scm")
 

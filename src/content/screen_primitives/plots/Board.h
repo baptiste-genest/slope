@@ -189,6 +189,8 @@ struct Legendable {
     virtual std::string legendCaption() const = 0;
     // True when the object was drawn on this frame or the previous one.
     virtual bool legendDrawnAt(int frame) const = 0;
+    // The board where the object is drawn.
+    virtual BoardPtr owner() const = 0;
     // Opacity of the entry, following the appearance of the object.
     virtual scalar legendAlpha() const = 0;
     // Draws the sample of the object in the box from a to b.
@@ -208,13 +210,15 @@ std::vector<std::shared_ptr<Legendable>> legendEntries(const std::string& board)
  *   Plot::Add("sine", fig,   f);
  *   Plot::Add("sine", "fig", f);
  *
- * Only the name is kept, so the two forms give the same plot and neither keeps the board alive.
+ * A name gives the last board created with it. When there is none yet, the plot finds it when it is drawn.
+ * The board is kept with a weak pointer, so a plot does not keep it alive.
  */
 struct BoardRef {
     std::string name;
-    BoardRef(const char* n) : name(n) {}
-    BoardRef(std::string n) : name(std::move(n)) {}
-    BoardRef(const BoardPtr& p) : name(p ? p->name : std::string()) {}
+    std::weak_ptr<Board> board;
+    BoardRef(const char* n) : BoardRef(std::string(n)) {}
+    BoardRef(std::string n) : name(std::move(n)), board(Board::find(name)) {}
+    BoardRef(const BoardPtr& p) : name(p ? p->name : std::string()), board(p) {}
 };
 
 } // namespace slope

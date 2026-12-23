@@ -37,9 +37,12 @@ LegendPtr Legend::Add(BoardRef board) {
     auto l = NewPrimitive<Legend>();
     l->name = nameFor(board.name);
     l->board = board.name;
+    l->cached = board.board;
     l->settings.owner = l->name;
     return l;
 }
+
+void Legend::setBoard(const BoardPtr& b) { cached = b; }
 
 BoardPtr Legend::owner() const {
     if (auto b = cached.lock()) return b;
@@ -67,10 +70,10 @@ void Legend::paint(const TimeObject& t, const StateInSlide& sis, float appeared)
     const ImVec2 W = Canvas::size();
     if (W.x <= 0 || W.y <= 0) return;
 
-    // only what this slide is showing, in declaration order
+    // only what this slide shows on this board, in declaration order
     std::vector<std::shared_ptr<Legendable>> rows;
     for (const auto& e : legendEntries(board))
-        if (e->legendDrawnAt(t.absolute_frame_number))
+        if (e->legendDrawnAt(t.absolute_frame_number) && e->owner() == b)
             rows.push_back(e);
     if (rows.empty()) return;
 

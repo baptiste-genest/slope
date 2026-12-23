@@ -463,6 +463,8 @@ private:
     std::map<std::string, int> occurrences;
 
     std::unique_ptr<Slideshow> owned_show;
+    // Command that opens a deck created in this session, shown at the end.
+    std::string next_command;
 
     // Reads the deck file.
     void parse();

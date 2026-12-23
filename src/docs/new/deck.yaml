@@ -1,0 +1,24 @@
+# The slides of your talk. slope shows your changes when you save this file.
+# Press E in the window to edit it there, next to its documentation.
+
+slides:
+  - frame:
+      - title: My first talk
+        at: TOP
+      - latex: Press E to edit this deck, and the right arrow for the next slide.
+        id: intro
+        at: intro  # drag it with Ctrl + click, then press Ctrl + S
+      - step  # the items below appear on the next slide
+      - formula: e^{i\pi} + 1 = 0
+        below: intro
+        padding: 0.05
+        color: palette/formula  # press A to edit it in the Tuner
+
+  - frame:
+      - title: A second frame
+        at: TOP
+      - stack:
+          - latex: "- each frame starts an empty slide"
+          - latex: "- a label such as \\emph{ideas} gives a place to an item"
+          - latex: "- the documentation of the editor lists every item"
+        at: ideas
