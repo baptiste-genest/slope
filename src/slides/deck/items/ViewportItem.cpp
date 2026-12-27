@@ -43,13 +43,15 @@ void ViewportItems::check(const std::string& name, const json& item) {
         throw std::runtime_error(who + " cannot rotate, remove \"rot:\"");
     if (item.contains("alpha"))
         throw std::runtime_error(who + " cannot be transparent, remove \"alpha:\" and write it on its objects");
+    if (item.contains("follow"))
+        throw std::runtime_error(who + " cannot have \"follow:\". To follow a point, write \"follow:\" on \"- camera: " + name + "\", with \"in: " + name + "\"");
     if (item.contains("on"))
         throw std::runtime_error(who + " cannot be pasted on a plane, remove \"on:\" and use \"at:\"");
     if (item.contains("transform") || item.contains("no_shadow"))
         throw std::runtime_error(who + " is a rectangle of the slide. Write \"transform:\" and \"no_shadow\" on its objects");
     if (item.contains("resolution") && !(item.contains("at") && item["at"].is_array()))
         throw std::runtime_error(who + " : \"resolution:\" goes with \"at: [x, y]\". At a label, the label has the size, "
-                                       "Ctrl+click on an edge changes it");
+                                       "press B and drag a border to change it");
     if (name == "main" && item.contains("background"))
         throw std::runtime_error("\"main\" is the full scene and has the background of the slide, use \"- background:\"");
 }

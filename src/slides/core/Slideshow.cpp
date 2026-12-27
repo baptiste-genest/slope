@@ -117,7 +117,10 @@ void slope::Slideshow::play() {
     // quantity, both re-asserted every frame by the primitives that need them.
     polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
 
+    // the labels on 3D points need it before, and the objects that move need it after
+    Viewport::followPoints();
     renderSlide(t, CS, T);
+    Viewport::followPoints();
 
     prompt();
 
@@ -591,8 +594,10 @@ void slope::Slideshow::drawOffline() {
         updateBackground(1);
         updateSun(Settled, 1);
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
+        Viewport::followPoints();
         for (auto& s : CS.getDepthSorted())
             s.first->play(T, CS[s.first]);
+        Viewport::followPoints();
     } else {
         const TimeTypeSec dt = offline.dt;
         // the clock renderSlide reads, so t is exactly the sample time
@@ -628,8 +633,10 @@ void slope::Slideshow::drawOffline() {
         updateSun(dt, T.slide_progress);
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
         // a flight starts at the middle of the transition. renderSlide can start one, so replay it again after
+        Viewport::followPoints();
         Viewport::replayFlights(dt - transitionTime);
         renderSlide(dt, CS, T);
+        Viewport::followPoints();
         Viewport::replayFlights(dt - transitionTime);
     }
     if (display_slide_number)

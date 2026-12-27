@@ -140,6 +140,25 @@ slides:
     CHECK(refused("      - viewport: main\n        background: red\n", {"main", "- background:"}));
     CHECK(refused("      - viewport: main\n      - remove: main\n", {"main", "cannot be removed"}));
     CHECK(refused("      - mesh: tri.obj\n        in: []\n", {"in:", "empty"}));
+
+    // a camera without a saved view follows a vertex
+    s = build(R"(
+slides:
+  - frame:
+      - mesh: tri.obj
+        in: left
+      - camera: left
+        in: left
+        follow: {object: tri, vertex: 1}
+      - step
+      - camera: front
+        in: left
+)");
+    CHECK(s[0].cameras.at(left)->isFollowing() && s[0].cameras.at(left)->isFraming());
+    CHECK(!s[1].cameras.at(left)->isFollowing());
+    CHECK(refused("      - viewport: left\n        follow: tip\n", {"left", "- camera: left", "in: left"}));
+    CHECK(refused("      - mesh: tri.obj\n        in: left\n      - camera: left\n        in: left\n        follow: tri\n", {"tri", "{object: tri, vertex: 0}"}));
+    CHECK(refused("      - camera: front\n        follow: nothing\n", {"nothing", "no snippet variable"}));
 }
 
 static void testLabels() {
@@ -251,9 +270,14 @@ int main() {
     // 5 and 6, a shadow follows the scene when it moves
     show << newFrame << camera << sun << ball;
     show << inNextFrame << scene->at(vec2(0.25, 0.25), vec2(0.5, 0.5)) << right->at(R, half) << In(right, blue);
+    // 7 and 8, the camera follows the blue ball, in the full scene and in a viewport
+    auto on_blue = CameraView::Add(vec(0, -4, 4), vec(0, 0, 0), vec(0, 0, 1));
+    on_blue->setFollow("blue", [] { return std::optional<vec>(vec(5, 0, 0)); });
+    show << newFrame << on_blue << blue;
+    show << newFrame << camera << red << right->at(R, half) << In(right, blue) << In(right, on_blue);
     show.run();
 
-    const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6);
+    const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6), followed(7), followed_aside(8);
     CHECK(isRed(apart.at(0.25, 0.5)) && isBlue(apart.at(0.75, 0.5)));
     CHECK(isWhite(apart.at(0.03, 0.5)) && isWhite(apart.at(0.5, 0.5)));
     CHECK(isWhite(together.at(0.75, 0.5)));
@@ -274,6 +298,8 @@ int main() {
         }
     CHECK(dark > 3);
     CHECK(isBlue(lit_corner.at(0.75, 0.5)));
+    CHECK(isBlue(followed.at(0.5, 0.5)));
+    CHECK(isBlue(followed_aside.at(0.75, 0.5)));
 
     if (failures == 0) {
         fs::remove_all(project);

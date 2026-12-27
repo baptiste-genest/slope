@@ -244,6 +244,7 @@ void Viewport::Arrange() {
         if (v->must_frame) {
             Scope in(*v);
             v->camera->enable(false);
+            CameraView::followPoint();
             v->must_frame = false;
         }
     showObjects();
@@ -299,7 +300,9 @@ bool Viewport::joinCamera(const CameraViewPtr& view) {
         polyscope::view::fov = from.fov;
         polyscope::view::viewCenter = from.viewCenter;
         polyscope::view::upDir = from.upDir;
-        camera_state.landing = v->isMain() ? CameraView::main_state.landing : v->camera_state.landing;
+        const auto& state = v->isMain() ? CameraView::main_state : v->camera_state;
+        camera_state.landing = state.landing;
+        camera_state.point = state.point;
         camera = view;
         must_frame = false;
         return true;
@@ -367,6 +370,17 @@ void Viewport::endReplays() {
         if (v->slot >= 0) {
             Scope in(*v);
             CameraView::endReplay();
+        }
+}
+
+void Viewport::followPoints() {
+    if (!used())
+        return CameraView::followPoint();
+    for (auto& v : all())
+        if (v->slot >= 0 && (v->isMain() ? CameraView::main_state : v->camera_state).point) {
+            Scope in(*v);
+            // shared_view moves too, so this does not count as a turn with the mouse
+            CameraView::followPoint(&v->shared_view);
         }
 }
 

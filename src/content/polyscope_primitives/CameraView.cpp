@@ -78,7 +78,7 @@ bool slope::CameraView::save(const std::string& path) {
 }
 
 bool slope::CameraView::sameAs(const CameraView& o) const {
-    if (file != o.file || bool(framing) != bool(o.framing))
+    if (file != o.file || bool(framing) != bool(o.framing) || point_name != o.point_name)
         return false;
     if (framing) {
         // this view may not be enabled yet, and only then it reads its file
@@ -91,6 +91,43 @@ bool slope::CameraView::sameAs(const CameraView& o) const {
     if (fromFile != o.fromFile)
         return false;
     return fromFile ? jsonContent == o.jsonContent : from == o.from && to == o.to && up == o.up;
+}
+
+void slope::CameraView::setFollow(const std::string& name, const std::function<std::optional<vec>()>& p) {
+    point_name = name;
+    point = p;
+}
+
+// Rotation of the camera at the end of a flight. The mat3x4 of glm is transposed, so polyscope stores the inverse.
+static glm::mat3 flightRotation() {
+    return glm::transpose(glm::mat3_cast(polyscope::view::flightTargetViewR.real));
+}
+
+void slope::CameraView::followPoint(glm::mat4* other) {
+    namespace view = polyscope::view;
+    if (!current->point)
+        return;
+    const auto p = current->point();
+    if (!p || !p->allFinite())
+        return;
+    // the view center is the position of the point in the last frame
+    const glm::vec3 before = view::viewCenter, now = toVec3(*p);
+    auto center = [&](glm::mat4& m) {
+        const float away = std::max(-(m * glm::vec4(before, 1)).z, 1e-3f);
+        m[3] = glm::vec4(glm::vec3(0, 0, -away) - glm::mat3(m) * now, 1);
+    };
+    if (view::midflight) {
+        // move the end of the flight to the current position of the point
+        const glm::vec3 ahead = -flightRotation()[2];
+        view::flightTargetViewT = now - std::max(glm::dot(before - view::flightTargetViewT, ahead), 1e-3f) * ahead;
+    } else if (current->replayed)
+        center(current->replayed->target);
+    else
+        center(view::viewMat);
+    center(current->landing);
+    if (other)
+        center(*other);
+    view::viewCenter = now;
 }
 
 void slope::CameraView::replayFlight(float seconds) {
@@ -126,7 +163,7 @@ glm::mat4 slope::CameraView::destination() {
     view::fov = view::flightTargetFov;
     const glm::mat4 projection = view::getCameraPerspectiveMatrix();
     view::fov = fov;
-    const glm::mat4 pose = glm::translate(glm::mat4(1), view::flightTargetViewT) * glm::mat4_cast(view::flightTargetViewR.real);
+    const glm::mat4 pose = glm::translate(glm::mat4(1), view::flightTargetViewT) * glm::mat4(flightRotation());
     return projection * glm::inverse(pose);
 }
 

@@ -77,6 +77,8 @@ public:
     // Same as in CameraView, for the camera of every viewport.
     static void replayFlights(float seconds);
     static void endReplays();
+    // Centers each camera on the point it follows.
+    static void followPoints();
 
     // ScreenPrimitive interface
 public:

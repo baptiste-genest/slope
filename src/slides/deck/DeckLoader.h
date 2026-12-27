@@ -529,6 +529,10 @@ private:
     std::function<vec2()> resolveFollow(const std::string& spec);
     // Same, and it also accepts {object: name, vertex: i}.
     std::function<vec2()> resolveFollow(const json& spec);
+    // 3D point of a "follow" spec, for a camera. It returns nullopt while the position is unknown.
+    std::function<std::optional<vec>()> resolvePoint(const json& spec);
+    // Same for {object: name, vertex: i}.
+    std::function<std::optional<vec>()> resolveVertex(const json& spec);
     // The scene primitive that a name places now, or null.
     PolyscopePrimitivePtr findSceneObject(const std::string& name) const;
     // True when the name is a registered object or group.

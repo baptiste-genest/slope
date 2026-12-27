@@ -44,6 +44,7 @@ camera:
   keys:
     fly: seconds or true | false | Time to move from the previous view. With true, it takes 1 second.
     in: name, or a list of names | main | Viewports that use this view. With a list, they turn together. | viewports
+    follow: "name | | Keeps a 3D point at the center of the view. The point is a param, a snippet or a vertex, written {object: name, vertex: 0}. You can still turn and zoom with the mouse. | snippets"
   example: |
     - camera: front
     - step

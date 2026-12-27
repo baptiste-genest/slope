@@ -591,9 +591,7 @@ PolyscopePrimitivePtr DeckLoader::findSceneObject(const std::string& name) const
     return nullptr;
 }
 
-std::function<vec2()> DeckLoader::resolveFollow(const json& spec) {
-    if (spec.is_string())
-        return resolveFollow(spec.get<std::string>());
+std::function<std::optional<vec>()> DeckLoader::resolveVertex(const json& spec) {
     if (!spec.is_object() || !spec.contains("object") || !spec.contains("vertex"))
         throw std::runtime_error("\"follow:\" is a name, or {object: <name>, vertex: <index>}, got " + spec.dump());
     for (const auto& [key, val] : spec.items())
@@ -611,26 +609,60 @@ std::function<vec2()> DeckLoader::resolveFollow(const json& spec) {
 
     // looked up every frame, the object being rebuilt on a reload
     auto said = std::make_shared<bool>(false);
-    return [this, object, vertex, said]() -> vec2 {
-        auto pp = findSceneObject(object);
-        if (!pp) {
-            if (!*said) {
-                *said = true;
-                spdlog::error("\"follow: {{object: {}}}\" : \"{}\" is not a mesh, point cloud "
-                              "or curve",
-                              object, object);
-            }
-            return vec2(0.5, 0.5);
+    return [this, object, vertex, said]() -> std::optional<vec> {
+        const auto pp = findSceneObject(object);
+        if (pp && vertex < pp->vertexCount())
+            return pp->worldVertex(vertex);
+        if (!*said) {
+            *said = true;
+            if (!pp)
+                spdlog::error("\"follow: {{object: {}}}\" : \"{}\" is not a mesh, point cloud or curve", object, object);
+            else
+                spdlog::error("\"follow: {{object: {}, vertex: {}}}\" : \"{}\" has {} vertices", object, vertex, object, pp->vertexCount());
         }
-        if (vertex >= pp->vertexCount()) {
-            if (!*said) {
-                *said = true;
-                spdlog::error("\"follow: {{object: {}, vertex: {}}}\" : \"{}\" has {} vertices",
-                              object, vertex, object, pp->vertexCount());
-            }
-            return vec2(0.5, 0.5);
+        return std::nullopt;
+    };
+}
+
+std::function<vec2()> DeckLoader::resolveFollow(const json& spec) {
+    if (spec.is_string())
+        return resolveFollow(spec.get<std::string>());
+    return [point = resolveVertex(spec)]() -> vec2 {
+        const auto p = point();
+        return p ? WorldToScreen(*p) : vec2(0.5, 0.5);
+    };
+}
+
+std::function<std::optional<vec>()> DeckLoader::resolvePoint(const json& spec) {
+    if (!spec.is_string())
+        return resolveVertex(spec);
+    const std::string name = spec;
+    const std::string who = "\"follow: " + name + "\" : ";
+    if (const int n = Params::components(name); n > 0) {
+        if (n != 3)
+            throw std::runtime_error(who + "a camera needs a 3D point, but the parameter \"" + name + "\" has " + std::to_string(n) + " components");
+        return [name]() -> std::optional<vec> {
+            scalar p[4] = {0, 0, 0, 0};
+            Params::read(name, p);
+            return vec(p[0], p[1], p[2]);
+        };
+    }
+    if (!Snippet::provides(name))
+        throw std::runtime_error(who + "no snippet variable or parameter called \"" + name + "\"" +
+                                 (knowsObject(name) ? ". To follow a vertex of this object, write {object: " + name + ", vertex: 0}" : ""));
+    auto said = std::make_shared<bool>(false);
+    return [name, who, said]() -> std::optional<vec> {
+        // nothing is evaluated before the first frame
+        if (!Snippet::ready())
+            return std::nullopt;
+        const auto v = Snippet::get(name);
+        if (v.n == 3)
+            return v.v3();
+        if (!*said) {
+            *said = true;
+            spdlog::error("{}a camera needs a 3D point, so the snippet must return a vec3", who);
         }
-        return WorldToScreen(pp->worldVertex(vertex));
+        return std::nullopt;
     };
 }
 
@@ -2069,10 +2101,15 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         // a camera cuts unless asked to fly, fly: <seconds> sets the duration
         const auto& f = item.contains("fly") ? item["fly"] : json(false);
         bool fly = f.is_number() ? f.get<float>() > 0 : f.get<bool>();
-        std::string key = name + (fly ? ":fly" + f.dump() : "");
+        const std::string followed = item.contains("follow") ? item["follow"].dump() : "";
+        std::string key = name + (fly ? ":fly" + f.dump() : "") + (followed.empty() ? "" : ":follow" + followed);
         if (!camera_cache.count(key)) {
             CameraEntry entry;
-            entry.cam = CameraView::Add(name, fly);
+            // without a saved view, the camera with the name of the viewport frames its objects
+            const bool own = in.size() == 1 && !in[0]->isMain() && in[0]->getName() == name;
+            std::error_code ec;
+            entry.cam = own && !std::filesystem::exists(formatCameraFilename(name), ec) ? CameraView::Frame(name, [](glm::vec3&, glm::vec3&) {})
+                                                                                        : CameraView::Add(name, fly);
             if (f.is_number())
                 entry.cam->setFlightDuration(f.get<float>());
             entry.file = formatCameraFilename(name);
@@ -2082,6 +2119,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             }
             camera_cache[key] = entry;
         }
+        if (!followed.empty())
+            camera_cache[key].cam->setFollow(followed, resolvePoint(item["follow"]));
         if (in.empty())
             show << camera_cache[key].cam;
         else

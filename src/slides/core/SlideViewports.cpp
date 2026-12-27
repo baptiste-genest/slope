@@ -59,15 +59,15 @@ void SlideViewports::remove(Slide& slide, const PrimitivePtr& ptr) {
     removeEmpty(slide, viewports);
 }
 
-// Frames the objects of the viewport, placed as on this slide.
-static CameraViewPtr automaticCamera(const Slide& slide, const ViewportPtr& v) {
+// Frames the objects of the viewport at their place on this slide. The camera of a close-up is 3 times closer.
+static CameraView::Framing framing(const Slide& slide, const ViewportPtr& v, bool close_up) {
     std::vector<std::pair<PolyscopePrimitivePtr, StateInSlide>> objects;
     for (const auto& [p, sis] : slide)
         if (contains(sis.viewports, v))
             if (auto object = std::dynamic_pointer_cast<PolyscopePrimitive>(p))
                 objects.emplace_back(object, sis);
     const StateInSlide place = slide.at(v);
-    return CameraView::Frame(v->getName(), [v, objects, place](glm::vec3& from, glm::vec3& to) {
+    return [v, objects, place, close_up](glm::vec3& from, glm::vec3& to) {
         glm::vec3 lo(INFINITY), hi(-INFINITY);
         for (const auto& [object, sis] : objects)
             object->growBox(sis, lo, hi);
@@ -76,7 +76,9 @@ static CameraViewPtr automaticCamera(const Slide& slide, const ViewportPtr& v) {
         v->syncToState(place);
         const vec2 size = v->getSize();
         CameraView::fit(lo, hi, polyscope::view::defaultFov, float(size(0) / size(1)), from, to);
-    });
+        if (close_up)
+            from = to + (from - to) / 3.f;
+    };
 }
 
 void SlideViewports::complete(std::vector<Slide>& slides) {
@@ -90,10 +92,14 @@ void SlideViewports::complete(std::vector<Slide>& slides) {
                 s.add(main, main->place().second);
 
     std::set<ViewportPtr> warned;
+    std::set<CameraViewPtr> framed;
     for (size_t i = 0; i < slides.size(); i++) {
         Slide& s = slides[i];
         for (auto it = s.cameras.begin(); it != s.cameras.end();) {
             if (s.contains(it->first)) {
+                // a camera of the deck without a saved view
+                if (it->second->isFraming() && framed.insert(it->second).second)
+                    it->second->setFraming(framing(s, it->first, it->second->isFollowing()));
                 ++it;
                 continue;
             }
@@ -106,7 +112,7 @@ void SlideViewports::complete(std::vector<Slide>& slides) {
             if (!v || v->isMain() || s.cameras.count(v))
                 continue;
             // a viewport keeps its camera while it stays
-            s.cameras[v] = i > 0 && slides[i - 1].contains(v) ? slides[i - 1].cameras.at(v) : automaticCamera(s, v);
+            s.cameras[v] = i > 0 && slides[i - 1].contains(v) ? slides[i - 1].cameras.at(v) : CameraView::Frame(v->getName(), framing(s, v, false));
         }
     }
 }

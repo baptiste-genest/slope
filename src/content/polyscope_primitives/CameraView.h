@@ -27,6 +27,8 @@ struct CameraState {
     std::optional<Flight> replayed;
     // View at the end of the last move.
     glm::mat4 landing = glm::mat4(1);
+    // 3D point at the center of the view, or null.
+    std::function<std::optional<vec>()> point;
 };
 
 // A camera position that a slide can switch to.
@@ -64,6 +66,14 @@ public:
     static void fit(const glm::vec3& lo, const glm::vec3& hi, float fov, float aspect, glm::vec3& from, glm::vec3& to);
 
     bool isFraming() const { return bool(framing); }
+    void setFraming(const Framing& look) { framing = look; }
+
+    // Keeps a moving point at the center of the view. The mouse can still turn and zoom.
+    // `name` identifies the point. `point` returns nullopt while its position is unknown.
+    void setFollow(const std::string& name, const std::function<std::optional<vec>()>& point);
+    bool isFollowing() const { return bool(point); }
+    // Centers the current camera on its point. `other` is a second view matrix to move in the same way.
+    static void followPoint(glm::mat4* other = nullptr);
     // File of the view, or an empty string.
     const std::string& getFile() const { return file; }
     // Saves the current camera to a file, and uses it for this view if the file is its own.
@@ -78,6 +88,7 @@ public:
         const bool fly = flyTo && allow_fly;
         State& state = *current;
         state.replayed.reset();
+        state.point = point;
         if (framing)
             frame();
         // polyscope's own flight lasts 0.4s, so jump, read the target, step back and fly there
@@ -154,6 +165,8 @@ private:
     void frame();
     std::string file;
     Framing framing;
+    std::string point_name;
+    std::function<std::optional<vec>()> point;
 
     bool fromFile = false;
     glm::vec3 from, to, up;

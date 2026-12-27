@@ -34,8 +34,8 @@ std::vector<ItemSpec> customItemSpecs() {
         custom("stack", {"id", "at", "spacing", "align", "group"}),
         custom("viewport", {"at", "below", "above", "right_of", "left_of", "padding", "offset", "zoom",
                             "resolution", "background", "color", "thickness", "depth", "group",
-                            "alpha", "rot", "on"}), // the last three give an error
-        custom("camera", {"fly", "in"}),
+                            "alpha", "rot", "on", "follow"}), // the last four give an error
+        custom("camera", {"fly", "in", "follow"}),
         custom("sun", {"from", "darkness", "softness", "floor", "floor_up", "fly", "only_here"}),
         custom("pause", {}),
     };
