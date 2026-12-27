@@ -616,7 +616,7 @@ std::function<std::optional<vec>()> DeckLoader::resolveVertex(const json& spec) 
         if (!*said) {
             *said = true;
             if (!pp)
-                spdlog::error("\"follow: {{object: {}}}\" : \"{}\" is not a mesh, point cloud or curve", object, object);
+                spdlog::error("\"follow: {{object: {}}}\" : \"{}\" is not a mesh, point, point cloud or curve", object, object);
             else
                 spdlog::error("\"follow: {{object: {}, vertex: {}}}\" : \"{}\" has {} vertices", object, vertex, object, pp->vertexCount());
         }

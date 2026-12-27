@@ -51,6 +51,10 @@ public:
     // PolyscopePrimitive interface
 public:
     virtual void initPolyscope() override;
+    size_t vertexCount() const override { return 1; }
+
+protected:
+    vec localVertex(size_t) const override { return x; }
 
 private:
     vec x;

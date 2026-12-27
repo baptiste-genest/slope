@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 #include <optional>
+#include <variant>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -12,6 +13,7 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <spdlog/spdlog.h>
@@ -483,7 +485,8 @@ std::vector<std::pair<std::string, path>> localModules() {
 void forgetRange(size_t from, size_t to, const std::set<PrimitivePtr>& keep = {}) {
     for (size_t i = from; i < to && i < Primitive::primitives.size(); i++) {
         auto& p = Primitive::primitives[i];
-        if (!p || keep.count(p))
+        // the next run of the script finds the same viewport by its name
+        if (!p || keep.count(p) || std::dynamic_pointer_cast<Viewport>(p))
             continue;
         if (auto poly = std::dynamic_pointer_cast<PolyscopePrimitive>(p))
             poly->unregisterFromPolyscope();
@@ -995,6 +998,22 @@ NB_MODULE(_slope, m) {
         .def("resetColor", &PolyscopePrimitive::resetColor)
         .def_static("resetColorId", &PolyscopePrimitive::resetColorId)
         .def("getPolyscopeName", &PolyscopePrimitive::getPolyscopeName);
+
+    // slope.In("left", mesh) or slope.In(["main", "left"], mesh.at("spot")), "main" is the full scene
+    using Names = std::variant<std::string, std::vector<std::string>>;
+    auto viewports = [](const Names& names) {
+        std::vector<ViewportPtr> in;
+        if (auto* one = std::get_if<std::string>(&names))
+            in.push_back(Viewport::Add(*one));
+        else
+            for (const auto& name : std::get<std::vector<std::string>>(names))
+                in.push_back(Viewport::Add(name));
+        if (in.empty())
+            throw nb::value_error("slope.In needs the name of a viewport");
+        return in;
+    };
+    m.def("In", [viewports](const Names& names, const Placed& p) { return Placed{In(viewports(names), p.pis)}; }, "viewports"_a, "placed"_a);
+    m.def("In", [viewports](const Names& names, PolyscopePrimitive& p) { return Placed{In(viewports(names), p.at())}; }, "viewports"_a, "primitive"_a);
 
     nb::class_<AnyQuantity, Primitive>(m, "PolyscopeQuantity")
         .def_prop_ro("q", [](AnyQuantity& p) { return quantity_objects.at(p.pid)(); })
