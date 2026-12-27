@@ -1,9 +1,11 @@
 #include "content/polyscope_primitives/Shadows.h"
 #include "content/authoring/Params.h"
 #include "content/polyscope_primitives/CameraView.h"
+#include "content/polyscope_primitives/SceneBuffers.h"
 #include "content/polyscope_primitives/ShadowFit.h"
 #include "math/easing.h"
 
+#include "polyscope/context.h"
 #include "polyscope/curve_network.h"
 #include "polyscope/internal.h"
 #include "polyscope/point_cloud.h"
@@ -54,15 +56,15 @@ const gfx::ShaderStageSpecification kShadowFrag = {
     },
     {},
     {
-        {"t_depth", 2},
-        {"t_minDepth", 2},
-        {"t_normal", 2},
-        {"t_floor", 2},
-        {"t_mask", 2},
-        {"t_opaqueDepth", 2},
-        {"t_opaqueColor", 2},
-        {"t_fadedDepth", 2},
-        {"t_fadedColor", 2},
+        {"t_depth", ps::ShaderTextureType::Texture2D},
+        {"t_minDepth", ps::ShaderTextureType::Texture2D},
+        {"t_normal", ps::ShaderTextureType::Texture2D},
+        {"t_floor", ps::ShaderTextureType::Texture2D},
+        {"t_mask", ps::ShaderTextureType::Texture2D},
+        {"t_opaqueDepth", ps::ShaderTextureType::Texture2D},
+        {"t_opaqueColor", ps::ShaderTextureType::Texture2D},
+        {"t_fadedDepth", ps::ShaderTextureType::Texture2D},
+        {"t_fadedColor", ps::ShaderTextureType::Texture2D},
     },
     R"(
       ${ GLSL_VERSION }$
@@ -385,10 +387,13 @@ float castOpacityOf(ps::Structure* s) {
 // Current bounding box of a structure. The one of polyscope is only computed at registration.
 shadow_fit::Caster casterOf(ps::Structure* s) {
     glm::vec3 lo(INFINITY), hi(-INFINITY);
-    auto add = [&](const std::vector<glm::vec3>& points, float r) {
+    auto add = [&](gfx::ManagedBuffer<glm::vec3>& buffer, float r) {
+        buffer.ensureHostBufferPopulated();
+        const glm::vec3* points = buffer.begin();
+        const size_t count = buffer.end() - points;
         const glm::mat4 T = s->getTransform();
-        const size_t stride = 1 + points.size() / 20000;
-        for (size_t i = 0; i < points.size(); i += stride) {
+        const size_t stride = 1 + count / 20000;
+        for (size_t i = 0; i < count; i += stride) {
             const glm::vec3 p(T * glm::vec4(points[i], 1));
             lo = glm::min(lo, p - r);
             hi = glm::max(hi, p + r);
@@ -396,11 +401,11 @@ shadow_fit::Caster casterOf(ps::Structure* s) {
     };
     auto* mesh = dynamic_cast<ps::SurfaceMesh*>(s);
     if (mesh)
-        add(mesh->vertexPositions.getPopulatedHostBufferRef(), 0);
+        add(mesh->vertexPositions, 0);
     else if (auto* p = dynamic_cast<ps::PointCloud*>(s))
-        add(p->points.getPopulatedHostBufferRef(), float(p->getPointRadius()));
+        add(p->points, float(p->getPointRadius()));
     else if (auto* c = dynamic_cast<ps::CurveNetwork*>(s))
-        add(c->nodePositions.getPopulatedHostBufferRef(), c->getRadius());
+        add(c->nodePositions, c->getRadius());
     else
         std::tie(lo, hi) = s->boundingBox();
     // 1 above an opacity of 0.25, because a transparent object is also on the floor
@@ -438,7 +443,9 @@ struct Layer {
 class LightView {
     const glm::mat4 view = ps::view::viewMat;
     const float fov = ps::view::fov;
-    const int w = ps::view::bufferWidth, h = ps::view::bufferHeight;
+    // polyscope takes the aspect ratio from the active viewport
+    ps::view::ViewParameters& viewport = ps::state::globalContext.viewportParameters[ps::view::getActiveViewportIndex()];
+    const int w = viewport.viewportBufferWidth, h = viewport.viewportBufferHeight;
     const bool clip = ps::view::overrideClipPlanes;
     const float near = ps::view::overrideNearClipRelative, far = ps::view::overrideFarClipRelative;
 
@@ -451,7 +458,7 @@ public:
         const glm::vec3 up = std::abs(to_light.z) < 0.9f ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
         ps::view::viewMat = glm::lookAt(scene_center + dist * to_light, region.center, up);
         ps::view::fov = glm::degrees(2 * (ortho ? std::atan(radius / (2 * scale)) : std::asin(radius / dist)));
-        ps::view::bufferWidth = ps::view::bufferHeight = size;
+        viewport.viewportBufferWidth = viewport.viewportBufferHeight = size;
         ps::view::overrideClipPlanes = true;
         ps::view::overrideNearClipRelative = (dist - region.front) / scale;
         ps::view::overrideFarClipRelative = (dist + region.back) / scale;
@@ -459,8 +466,8 @@ public:
     ~LightView() {
         ps::view::viewMat = view;
         ps::view::fov = fov;
-        ps::view::bufferWidth = w;
-        ps::view::bufferHeight = h;
+        viewport.viewportBufferWidth = w;
+        viewport.viewportBufferHeight = h;
         ps::view::overrideClipPlanes = clip;
         ps::view::overrideNearClipRelative = near;
         ps::view::overrideFarClipRelative = far;
@@ -517,6 +524,8 @@ public:
     void drawDelayed() override {
         if (values.darkness <= 0)
             return;
+        // polyscope clips to the viewport, which would also cut the maps. This saves the clipping and removes it
+        gfx::engine->pushBindFramebufferForRendering(*SceneBuffers::frame());
         // the maps are drawn for the first transparent layer and reused for the others
         if (!ps::internal::renderPassIsRedraw)
         {
@@ -526,7 +535,7 @@ public:
         }
         if (has_casters)
             shade();
-        gfx::engine->bindSceneBuffer();
+        gfx::engine->popBindFramebufferForRendering();
         gfx::engine->applyTransparencySettings();
     }
 
@@ -572,17 +581,18 @@ private:
         // polyscope then clears and resizes it with the scene
         normal = shared_normal.lock();
         if (!normal) {
-            const auto& color = gfx::engine->sceneColor;
+            const auto& color = SceneBuffers::color();
             normal = gfx::engine->generateTextureBuffer(ps::TextureFormat::RGBA16F, color->getSizeX(), color->getSizeY());
-            gfx::engine->sceneBuffer->addColorBuffer(normal);
-            gfx::engine->sceneBuffer->setDrawBuffers();
+            SceneBuffers::frame()->addColorBuffer(normal);
+            SceneBuffers::frame()->setDrawBuffers();
             shared_normal = normal;
         }
         for (auto* p : {&program, &prepare_program}) {
             *p = gfx::engine->requestShader("SLOPE_SHADOWS", {}, gfx::ShaderReplacementDefaults::Process);
             (*p)->setAttribute("a_position", gfx::engine->screenTrianglesCoords());
-            (*p)->setTextureFromBuffer("t_depth", gfx::engine->sceneDepth.get());
-            (*p)->setTextureFromBuffer("t_minDepth", gfx::engine->sceneDepthMin.get());
+            (*p)->setDrawCount(gfx::engine->screenTrianglesCoords().size());
+            (*p)->setTextureFromBuffer("t_depth", SceneBuffers::depth().get());
+            (*p)->setTextureFromBuffer("t_minDepth", SceneBuffers::minDepth().get());
             (*p)->setTextureFromBuffer("t_normal", normal.get());
             // the prepare passes do not read these two textures, the other passes set them later
             (*p)->setTextureFromBuffer("t_floor", normal.get());
@@ -614,7 +624,7 @@ private:
 
     // Created again when the window is resized, because a resize would clear the shared scene texture.
     void bindTarget() {
-        const auto& color = gfx::engine->sceneColor;
+        const auto& color = SceneBuffers::color();
         if (!target || target->getSizeX() != color->getSizeX() || target->getSizeY() != color->getSizeY()) {
             target = gfx::engine->generateFrameBuffer(color->getSizeX(), color->getSizeY());
             target->addColorBuffer(color);
@@ -726,7 +736,7 @@ private:
 
     // Half resolution is enough because the shadow is blurred.
     void prepareFloor() {
-        if (floor.fit(gfx::engine->sceneColor->getSizeX() / 2, gfx::engine->sceneColor->getSizeY() / 2))
+        if (floor.fit(SceneBuffers::color()->getSizeX() / 2, SceneBuffers::color()->getSizeY() / 2))
             program->setTextureFromBuffer("t_floor", floor.color.get());
         floor.bind();
         setUniforms(*prepare_program);
@@ -737,7 +747,7 @@ private:
     }
 
     void prepareSurfaces() {
-        if (mask.fit(gfx::engine->sceneColor->getSizeX(), gfx::engine->sceneColor->getSizeY()))
+        if (mask.fit(SceneBuffers::color()->getSizeX(), SceneBuffers::color()->getSizeY()))
             program->setTextureFromBuffer("t_mask", mask.color.get());
         mask.bind();
         setUniforms(*prepare_program);

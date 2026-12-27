@@ -167,8 +167,19 @@ inline std::string toES(std::string s) {
   s = floatLiterals(s);
   s = sub(s, R"(\bsampler1D\b)", "sampler2D");
   s = sub(s, R"(texture\(\s*t_colormap\s*,\s*(\w+)\s*\))", "texture(t_colormap, vec2($1, 0.5))");
+  // a texture buffer is a 2D texture, see texBuffer in glad.h
+  std::string fetch;
+  const std::regex buffer(R"(\b([iu]?)samplerBuffer\s+(\w+))");
+  std::set<std::string> kinds;
+  const std::string before = s;
+  for (std::sregex_iterator it(before.begin(), before.end(), buffer), e; it != e; ++it) {
+    s = sub(s, "\\btexelFetch\\s*\\(\\s*" + (*it)[2].str() + "\\b", "bufferFetch(" + (*it)[2].str());
+    if (const std::string k = (*it)[1]; kinds.insert(k).second)
+      fetch += k + "vec4 bufferFetch(" + k + "sampler2D t, int i) { return texelFetch(t, ivec2(i % 2048, i / 2048), 0); }\n";
+  }
+  s = sub(s, R"(\b([iu]?)samplerBuffer\b)", "$1sampler2D");
   return "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-         "precision highp sampler3D;\n" + s;
+         "precision highp sampler3D;\nprecision highp isampler2D;\nprecision highp usampler2D;\n" + fetch + s;
 }
 
 // Every geometry shader here reads one point and emits one strip. So each point becomes an instance,

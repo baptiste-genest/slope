@@ -1,6 +1,5 @@
 #include <csignal>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -401,9 +400,7 @@ bool writeBuffer(polyscope::Quantity* q, const char* name, int k, const nb::ndar
         std::string want = std::to_string(b.size()) + (k == 1 ? "" : ", " + std::to_string(k));
         throw nb::value_error(("this quantity takes an array of shape (" + want + ")").c_str());
     }
-    b.ensureHostBufferAllocated();
-    std::memcpy(b.data.data(), a.data(), sizeof(float) * k * b.size());
-    b.markHostBufferUpdated();
+    b.setDataHost(reinterpret_cast<const T*>(a.data()), b.size());
     return true;
 }
 

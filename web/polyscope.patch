@@ -1,8 +1,8 @@
 diff --git a/include/polyscope/render/opengl/gl_engine.h b/include/polyscope/render/opengl/gl_engine.h
-index 7e06d35..f2e39d0 100644
+index 06b65e0..e9a23e6 100644
 --- a/include/polyscope/render/opengl/gl_engine.h
 +++ b/include/polyscope/render/opengl/gl_engine.h
-@@ -267,6 +267,7 @@ struct GLShaderTexture {
+@@ -332,6 +332,7 @@ struct GLShaderTransformFeedback {
  // This class takes ownership and handles program deletion in its destructor
  class GLCompiledProgram {
  public:
@@ -10,24 +10,39 @@ index 7e06d35..f2e39d0 100644
    GLCompiledProgram(const std::vector<ShaderStageSpecification>& stages, DrawMode dm);
    ~GLCompiledProgram();
  
+diff --git a/src/render/engine.cpp b/src/render/engine.cpp
+index 850fc08..82cd9cd 100644
+--- a/src/render/engine.cpp
++++ b/src/render/engine.cpp
+@@ -1530,6 +1530,9 @@ bool Engine::renderPickInActiveViewport(const std::function<void()>& drawPickFn)
+ 
+ PickBufferSample Engine::renderAndReadPick(int xPos, int yPos, const std::function<void()>& drawPickFn) {
+   PickBufferSample sample;
++#ifdef __EMSCRIPTEN__
++  return sample; // a miss, WebGL cannot read the depth buffer back
++#endif
+ 
+   const view::ViewParameters& vp = view::getViewportParameters();
+   int viewportW = vp.viewportBufferWidth;
 diff --git a/src/render/opengl/gl_engine.cpp b/src/render/opengl/gl_engine.cpp
-index 608f013..a663d8e 100644
+index dc474c3..d60d5b1 100644
 --- a/src/render/opengl/gl_engine.cpp
 +++ b/src/render/opengl/gl_engine.cpp
-@@ -30,6 +30,10 @@
+@@ -33,6 +33,11 @@
  
  #include "stb_image.h"
  
 +#ifdef __EMSCRIPTEN__
++#include "web_compute.h"
 +#include "web_glsl.h"
 +#endif
 +
  #include <algorithm>
  #include <set>
  
-@@ -1088,15 +1092,33 @@ GLCompiledProgram::GLCompiledProgram(const std::vector<ShaderStageSpecification>
- 
- GLCompiledProgram::~GLCompiledProgram() { glDeleteProgram(programHandle); }
+@@ -1284,15 +1289,33 @@ GLCompiledProgram::~GLCompiledProgram() {
+   glDeleteProgram(programHandle);
+ }
  
 -void GLCompiledProgram::compileGLProgram(const std::vector<ShaderStageSpecification>& stages) {
 +void GLCompiledProgram::compileGLProgram(const std::vector<ShaderStageSpecification>& stagesIn) {
@@ -60,7 +75,7 @@ index 608f013..a663d8e 100644
      glCompileShader(h);
  
      // Catch the error here, so we can print shader source before re-throwing
-@@ -1328,6 +1350,9 @@ void GLShaderProgram::assignBufferToVAO(GLShaderAttribute& a) {
+@@ -1578,6 +1601,9 @@ void GLShaderProgram::assignBufferToVAO(GLShaderAttribute& a) {
    for (int iArrInd = 0; iArrInd < a.arrayCount; iArrInd++) {
  
      glEnableVertexAttribArray(a.location + iArrInd);
@@ -68,32 +83,108 @@ index 608f013..a663d8e 100644
 +    if (compiledProgram->stripLength > 0) glVertexAttribDivisor(a.location + iArrInd, 1);
 +#endif
  
-     switch (a.type) {
-     case RenderDataType::Float:
-@@ -2217,6 +2242,14 @@ void GLShaderProgram::draw() {
+     // (integer attributes must use the "I" variant of the pointer call, which passes the values to the shader as
+     // integers. The ordinary variant converts them to floats, which an integer shader input cannot read.)
+@@ -2593,9 +2619,14 @@ void GLShaderProgram::activateTextures() {
+       glBindTexture(GL_TEXTURE_BUFFER, t.bufferTexHandle);
+       // Re-attach if the underlying VBO was reallocated (guards against driver quirks where
+       // glTexBuffer caches the old backing storage across glBufferData).
+-      if (t.attrBuffer->getBufferSize() != t.bufferTexBoundSize) {
++#ifdef __EMSCRIPTEN__
++      const uint64_t current = webgl::copies[t.attrBuffer->getHandle()].version; // the texture is only a copy
++#else
++      const uint64_t current = t.attrBuffer->getBufferSize();
++#endif
++      if (current != t.bufferTexBoundSize) {
+         glTexBuffer(GL_TEXTURE_BUFFER, t.bufferTexFormat, t.attrBuffer->getHandle());
+-        t.bufferTexBoundSize = t.attrBuffer->getBufferSize();
++        t.bufferTexBoundSize = current;
+       }
+     } else {
+       t.textureBuffer->bind();
+@@ -2627,6 +2658,14 @@ void GLShaderProgram::draw() {
  
    activateTextures();
  
 +#ifdef __EMSCRIPTEN__
 +  if (compiledProgram->stripLength > 0) {
-+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, compiledProgram->stripLength, drawDataLength);
++    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, compiledProgram->stripLength, drawCount);
 +    checkGLError();
 +    return;
 +  }
 +#endif
 +
-   switch (drawMode) {
-   case DrawMode::Points:
-     glDrawArrays(GL_POINTS, 0, drawDataLength);
+   bool useTF = !transformFeedbacks.empty();
+   if (useTF) {
+     if (drawCount == 0) {
+@@ -3351,6 +3390,9 @@ void GLEngine::gatherIndexedAttributeBuffer(std::shared_ptr<AttributeBuffer> src
+   int wordsPerElem = static_cast<int>(elemBytes / 4);
+   size_t totalWords = nIndices * static_cast<size_t>(wordsPerElem);
+ 
++#ifdef __EMSCRIPTEN__
++  return webcompute::gather(src, indices, dst, nIndices, wordsPerElem, indexStride, indexOffset);
++#endif
+   runTransformFeedbackCompute("GATHER_INDEXED_BUFFER", {{"t_source", src}, {"t_indices", indices}}, "outWord", dst,
+                               nIndices, totalWords, [wordsPerElem, indexStride, indexOffset](GLShaderProgram& p) {
+                                 p.setUniform("u_wordsPerElem", wordsPerElem);
+@@ -3363,6 +3405,9 @@ void GLEngine::computePolygonNormalsCSR(std::shared_ptr<AttributeBuffer> positio
+                                         std::shared_ptr<AttributeBuffer> starts,
+                                         std::shared_ptr<AttributeBuffer> entries,
+                                         std::shared_ptr<AttributeBuffer> dstNormals, size_t count) {
++#ifdef __EMSCRIPTEN__
++  return webcompute::polygonNormals(positions, starts, entries, dstNormals, count);
++#endif
+   runTransformFeedbackCompute("COMPUTE_POLYGON_NORMALS_CSR",
+                               {{"t_positions", positions}, {"t_starts", starts}, {"t_entries", entries}}, "outNormal",
+                               dstNormals, count, count);
+@@ -3371,6 +3416,9 @@ void GLEngine::computePolygonNormalsCSR(std::shared_ptr<AttributeBuffer> positio
+ void GLEngine::averageIndexedCSRVec3(std::shared_ptr<AttributeBuffer> src, std::shared_ptr<AttributeBuffer> starts,
+                                      std::shared_ptr<AttributeBuffer> entries, std::shared_ptr<AttributeBuffer> dst,
+                                      size_t count) {
++#ifdef __EMSCRIPTEN__
++  return webcompute::averages(src, starts, entries, dst, count);
++#endif
+   runTransformFeedbackCompute("AVERAGE_INDEXED_CSR_VEC3",
+                               {{"t_source", src}, {"t_starts", starts}, {"t_entries", entries}}, "outAvg", dst, count,
+                               count);
+@@ -3379,12 +3427,18 @@ void GLEngine::averageIndexedCSRVec3(std::shared_ptr<AttributeBuffer> src, std::
+ void GLEngine::averageIndexedPairsVec3(std::shared_ptr<AttributeBuffer> src,
+                                        std::shared_ptr<AttributeBuffer> indexPairs,
+                                        std::shared_ptr<AttributeBuffer> dst, size_t count) {
++#ifdef __EMSCRIPTEN__
++  return webcompute::pairAverages(src, indexPairs, dst, count);
++#endif
+   runTransformFeedbackCompute("AVERAGE_INDEXED_PAIRS_VEC3", {{"t_source", src}, {"t_indexPairs", indexPairs}}, "outAvg",
+                               dst, count, count);
+ }
+ 
+ void GLEngine::fillLinearUVec2(std::shared_ptr<AttributeBuffer> dst, size_t count, glm::uvec2 start, glm::uvec2 step,
+                                glm::uvec2 mod) {
++#ifdef __EMSCRIPTEN__
++  return webcompute::linear(dst, count, start, step, mod);
++#endif
+   runTransformFeedbackCompute("FILL_LINEAR_UVEC2", {}, "outVal", dst, count, count,
+                               [start, step, mod](GLShaderProgram& p) {
+                                 p.setUniform("u_start", start);
+@@ -3395,6 +3449,9 @@ void GLEngine::fillLinearUVec2(std::shared_ptr<AttributeBuffer> dst, size_t coun
+ 
+ void GLEngine::affineIVec3ToVec3(std::shared_ptr<AttributeBuffer> src, std::shared_ptr<AttributeBuffer> dst,
+                                  size_t count, glm::vec3 scale, glm::vec3 offset) {
++#ifdef __EMSCRIPTEN__
++  return webcompute::affine(src, dst, count, scale, offset);
++#endif
+   runTransformFeedbackCompute("AFFINE_IVEC3_TO_VEC3", {{"t_source", src}}, "outVal", dst, count, count,
+                               [scale, offset](GLShaderProgram& p) {
+                                 p.setUniform("u_scale", scale);
 diff --git a/src/render/opengl/gl_engine_glfw.cpp b/src/render/opengl/gl_engine_glfw.cpp
-index dceb014..522975f 100644
+index 5da00a2..165778c 100644
 --- a/src/render/opengl/gl_engine_glfw.cpp
 +++ b/src/render/opengl/gl_engine_glfw.cpp
-@@ -151,7 +151,11 @@ void GLEngineGLFW::createNewImGuiContext() {
+@@ -158,7 +158,11 @@ void GLEngineGLFW::createNewImGuiContext() {
    // Set up ImGUI glfw bindings
    if (!imguiInitialized) {
      ImGui_ImplGlfw_InitForOpenGL(mainWindow, !imguiInitialized);
-+    #ifdef __EMSCRIPTEN__
++#ifdef __EMSCRIPTEN__
 +    const char* glsl_version = "#version 300 es";
 +#else
      const char* glsl_version = "#version 150";
@@ -102,7 +193,7 @@ index dceb014..522975f 100644
  
  
 diff --git a/src/render/opengl/shaders/lighting_shaders.cpp b/src/render/opengl/shaders/lighting_shaders.cpp
-index 5eb8e91..15b6ad8 100644
+index d67d623..6958389 100644
 --- a/src/render/opengl/shaders/lighting_shaders.cpp
 +++ b/src/render/opengl/shaders/lighting_shaders.cpp
 @@ -65,7 +65,7 @@ R"(
@@ -114,26 +205,3 @@ index 5eb8e91..15b6ad8 100644
        } 
  
        void main() {
-diff --git a/src/pick.cpp b/src/pick.cpp
---- a/src/pick.cpp
-+++ b/src/pick.cpp
-@@ -18,6 +18,9 @@
- 
- PickResult pickAtBufferInds(glm::ivec2 bufferInds) {
-   PickResult result;
-+#ifdef __EMSCRIPTEN__
-+  return result; // a miss, WebGL cannot read the depth buffer back
-+#endif
- 
-   // Query the pick buffer
-   // (this necessarily renders to pickFrameBuffer)
-@@ -213,6 +216,9 @@
- std::pair<Structure*, uint64_t> pickAtBufferCoords(int xPos, int yPos) { return evaluatePickQuery(xPos, yPos); }
- 
- std::tuple<Structure*, Quantity*, uint64_t> evaluatePickQueryFull(int xPos, int yPos) {
-+#ifdef __EMSCRIPTEN__
-+  return {nullptr, nullptr, 0}; // the pick shaders take arrays as vertex inputs, WebGL refuses them
-+#endif
- 
-   // NOTE: hack used for debugging: if xPos == yPos == -1 we do a pick render but do not query the value.
- 

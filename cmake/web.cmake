@@ -28,7 +28,7 @@ target_link_options(glfw INTERFACE -sUSE_GLFW=3)
 # polyscope, patched in the build tree so the shared cache stays pristine
 CPMAddPackage(
   NAME polyscope
-  VERSION 2.6.1
+  VERSION 2.7.0
   GITHUB_REPOSITORY "nmwsharp/polyscope"
   DOWNLOAD_ONLY YES
 )
@@ -59,8 +59,9 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -w")
 add_subdirectory(${_src} ${CMAKE_BINARY_DIR}/polyscope_build EXCLUDE_FROM_ALL SYSTEM)
 set(CMAKE_CXX_FLAGS "${_flags}")
 target_compile_definitions(imgui PRIVATE IMGUI_IMPL_OPENGL_ES3)
-# Emscripten 6.0.3 crashes on imgui.cpp with SIMD at -O3, which imgui does not need
+# Emscripten 6.0.3 crashes on some files of these two with SIMD at -O3, which they do not need
 target_compile_options(imgui PRIVATE -mno-simd128)
+target_compile_options(polyscope PRIVATE -mno-simd128)
 
 # plain Lua has the same C API, a JIT cannot run in a browser
 CPMAddPackage(

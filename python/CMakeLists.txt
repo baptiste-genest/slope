@@ -4,8 +4,8 @@ find_package(nanobind CONFIG REQUIRED)
 # the bindings of the official polyscope package, same polyscope version as slope
 CPMAddPackage(
   NAME polyscope_py
-  URL https://files.pythonhosted.org/packages/f5/dc/622c79b24104da8a8162d21e728e126cf86f8d44e9799d929e1a2ea4bf07/polyscope-2.6.1.tar.gz
-  URL_HASH SHA256=f7806a951f8a16376adc431300e48f856808ee80ab5cb7597db055cbc3b6ab21
+  URL https://files.pythonhosted.org/packages/53/bd/85c076965e13e6f5c133144b2000cf8b3cd05be6bdbfe1d4b3bd0e04183a/polyscope-2.7.0.tar.gz
+  URL_HASH SHA256=a530ce6fed1a2a793cd46f922faa30ca828dbb649327133c2b0f218352efb1c2
   DOWNLOAD_ONLY YES
 )
 

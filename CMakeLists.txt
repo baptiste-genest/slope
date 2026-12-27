@@ -153,6 +153,11 @@ file(GLOB HEADER_LIST CONFIGURE_DEPENDS "src/*.h*")
 add_library(slope STATIC ${SRC_lib} ${SLOPE_GENERATED_SOURCES})
 target_link_libraries(slope PUBLIC polyscope Eigen3::Eigen spdlog OpenGL::GL fmt yaml-cpp luajit
                                   tree-sitter ${SLOPE_GRAMMAR_TARGETS})
+# for screenshot.cpp, GLFW only loads X11 at run time
+if (UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+  find_package(X11 REQUIRED)
+  target_link_libraries(slope PRIVATE X11::X11)
+endif()
 target_compile_features(slope PUBLIC cxx_std_20)
 # MSVC's <cmath> only defines M_PI etc. when this is set, unlike glibc/libc++
 target_compile_definitions(slope PUBLIC $<$<PLATFORM_ID:Windows>:_USE_MATH_DEFINES>)

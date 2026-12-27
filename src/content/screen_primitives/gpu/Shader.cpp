@@ -1,6 +1,7 @@
 #include "content/screen_primitives/gpu/Shader.h"
 #include "content/authoring/Snippet.h" // bind(name), one namespace with Params
 #include "content/config/ReloadErrors.h"
+#include "content/polyscope_primitives/SceneBuffers.h"
 #include "GLFW/glfw3.h"
 #include "polyscope/view.h"
 #include "content/screen_primitives/layout/Canvas.h"
@@ -2052,8 +2053,8 @@ void Shader::renderToTexture(const TimeObject& t, const StateInSlide& sis) {
         if (wants_scene_depth) {
             applySceneDepthMode();
 
-            if (polyscope::render::engine && polyscope::render::engine->sceneDepth) {
-                auto& d = *polyscope::render::engine->sceneDepth;
+            if (polyscope::render::engine && SceneBuffers::depth()) {
+                auto& d = *SceneBuffers::depth();
                 dtex = SLGLuint(d.getNativeBufferID());
                 dw = int(d.getSizeX());
                 dh = int(d.getSizeY());
