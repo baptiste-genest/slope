@@ -9,28 +9,94 @@ slope::CameraViewPtr slope::CameraView::Add(const vec& f, const vec& t, const ve
 }
 
 slope::CameraViewPtr slope::CameraView::Add(std::string file, bool flyTo) {
-    file = formatCameraFilename(file);
+    auto cam = std::make_shared<CameraView>("", flyTo);
+    cam->file = formatCameraFilename(file);
+    cam->read();
+    return cam;
+}
+
+void slope::CameraView::read() {
     std::ifstream camfile(file);
     if (!camfile.is_open())
         throw std::runtime_error("no camera view at \"" + file + "\"");
     std::string str((std::istreambuf_iterator<char>(camfile)),
                     std::istreambuf_iterator<char>());
-    str = removeResolutionFromCamfile(str);
-
-    auto cam = std::make_shared<CameraView>(str, flyTo);
+    jsonContent = removeResolutionFromCamfile(str);
+    fromFile = true;
     try {
-        auto j = nlohmann::json::parse(str);
+        auto j = nlohmann::json::parse(jsonContent);
         if (j.contains("fov"))
-            cam->setSavedFov(j["fov"].get<float>());
+            setSavedFov(j["fov"].get<float>());
     } catch (const std::exception&) {
     }
+}
+
+slope::CameraViewPtr slope::CameraView::Frame(const std::string& name, const Framing& look) {
+    auto cam = std::make_shared<CameraView>();
+    cam->flyTo = false;
+    cam->file = formatCameraFilename(name);
+    cam->framing = look;
     return cam;
 }
 
+void slope::CameraView::frame() {
+    if (std::error_code ec; std::filesystem::exists(file, ec))
+        return read();
+    fromFile = false;
+    saved_fov = polyscope::view::defaultFov;
+    up = glm::vec3(0, 0, 1);
+    framing(from, to);
+}
+
+void slope::CameraView::fit(const glm::vec3& lo, const glm::vec3& hi, float fov, float aspect, glm::vec3& from, glm::vec3& to) {
+    to = 0.5f * (lo + hi);
+    // same direction as the view at the start of a show
+    const glm::vec3 away_dir = glm::normalize(glm::vec3(1.5f, 0, 0.1f));
+    const glm::mat3 turn(glm::lookAt(away_dir, glm::vec3(0), glm::vec3(0, 0, 1)));
+    const float y = std::tan(glm::radians(fov) * 0.5f), x = y * aspect;
+    // the distance at which every corner is inside
+    float away = 0;
+    for (int i = 0; i < 8; i++) {
+        const glm::vec3 c = turn * (glm::vec3(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z) - to);
+        away = std::max({away, c.z + std::abs(c.x) / x, c.z + std::abs(c.y) / y});
+    }
+    const float margin = 1.15f;
+    from = to + std::max(margin * away, 1e-3f) * away_dir;
+}
+
+bool slope::CameraView::save(const std::string& path) {
+    std::ofstream out(path);
+    out << removeResolutionFromCamfile(polyscope::view::getCameraJson());
+    out.close();
+    if (!out)
+        return false;
+    if (path != file)
+        return true;
+    read();
+    current->landing = polyscope::view::getCameraViewMatrix();
+    return true;
+}
+
+bool slope::CameraView::sameAs(const CameraView& o) const {
+    if (file != o.file || bool(framing) != bool(o.framing))
+        return false;
+    if (framing) {
+        // this view may not be enabled yet, and only then it reads its file
+        std::ifstream saved(file);
+        if (saved.is_open() != o.fromFile)
+            return false;
+        const std::string content((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+        return !o.fromFile || removeResolutionFromCamfile(content) == o.jsonContent;
+    }
+    if (fromFile != o.fromFile)
+        return false;
+    return fromFile ? jsonContent == o.jsonContent : from == o.from && to == o.to && up == o.up;
+}
+
 void slope::CameraView::replayFlight(float seconds) {
-    if (!replayed)
+    if (!current->replayed)
         return;
-    const Flight& f = *replayed;
+    const CameraState::Flight& f = *current->replayed;
     // same path as a polyscope flight
     const float t = f.seconds > 0 ? glm::clamp(seconds / f.seconds, 0.f, 1.f) : 1.f, smooth = glm::smoothstep(0.f, 1.f, t);
     const glm::mat4 a = glm::inverse(f.start), b = glm::inverse(f.target);
@@ -42,12 +108,12 @@ void slope::CameraView::replayFlight(float seconds) {
 
 void slope::CameraView::endReplay() {
     replayFlight(1e6f);
-    replayed.reset();
+    current->replayed.reset();
 }
 
 glm::mat4 slope::CameraView::destination() {
     namespace view = polyscope::view;
-    if (replayed) {
+    if (const auto& replayed = current->replayed) {
         const float fov = view::fov;
         view::fov = replayed->target_fov;
         const glm::mat4 projection = view::getCameraPerspectiveMatrix();

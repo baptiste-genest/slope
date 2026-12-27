@@ -3,6 +3,8 @@
 #include "content/polyscope_primitives/CameraView.h"
 #include "content/polyscope_primitives/SceneBuffers.h"
 #include "content/polyscope_primitives/ShadowFit.h"
+#include "content/polyscope_primitives/Viewport.h"
+#include "content/screen_primitives/layout/Canvas.h"
 #include "math/easing.h"
 
 #include "polyscope/context.h"
@@ -478,6 +480,30 @@ glm::mat4 viewProjection() {
     return ps::view::getCameraPerspectiveMatrix() * ps::view::getCameraViewMatrix();
 }
 
+// Part of the window that the active viewport covers, as x, y, width and height between 0 and 1.
+std::array<float, 4> activeRectangle() {
+    const auto& p = ps::view::getViewportParameters(ps::view::getActiveViewportIndex());
+    const float w = float(ps::view::bufferWidth), h = float(ps::view::bufferHeight);
+    return {p.viewportPosX / w, p.viewportPosY / h, p.viewportBufferWidth / w, p.viewportBufferHeight / h};
+}
+
+// The passes read the textures of the whole window, so they use its projection.
+glm::mat4 windowProjection() {
+    const auto r = activeRectangle();
+    const glm::mat4 P = ps::view::getCameraPerspectiveMatrix();
+    return r == std::array<float, 4>{0, 0, 1, 1} ? P : Canvas::widen(P, r);
+}
+
+// Keeps the drawing in the active viewport, for a target of this size.
+void clipToViewport(int w, int h) {
+    const auto r = activeRectangle();
+    if (r == std::array<float, 4>{0, 0, 1, 1})
+        return;
+    const int x0 = std::max(0, int(std::round(r[0] * w))), x1 = std::min(w, int(std::round((r[0] + r[2]) * w)));
+    const int y0 = std::max(0, int(std::round((1 - r[1] - r[3]) * h))), y1 = std::min(h, int(std::round((1 - r[1]) * h)));
+    gfx::engine->setScissor(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));
+}
+
 // Values used by the automatic settings. They are computed once per slide, so animations do not change them.
 class SceneMeasure {
 public:
@@ -632,6 +658,7 @@ private:
             target->setViewport(0, 0, color->getSizeX(), color->getSizeY());
         }
         target->bindForRendering();
+        clipToViewport(color->getSizeX(), color->getSizeY());
     }
 
     bool drawMaps() {
@@ -639,7 +666,7 @@ private:
         std::vector<shadow_fit::Caster> casters;
         for (auto& [kind, all] : ps::state::structures)
             for (auto& [name, s] : all)
-                if (s->isEnabled() && s->hasExtents()) {
+                if (s->isEnabled() && s->hasExtents() && s->getViewportVisibility()) {
                     const auto c = casterOf(s.get());
                     if (!(c.radius() >= 0) || !std::isfinite(c.radius()))
                         continue;
@@ -707,8 +734,9 @@ private:
     }
 
     void setUniforms(gfx::ShaderProgram& p) {
-        glm::mat4 VP = viewProjection(), inv = glm::mat4(glm::inverse(glm::dmat4(VP)));
-        glm::mat4 inv_proj = glm::mat4(glm::inverse(glm::dmat4(ps::view::getCameraPerspectiveMatrix())));
+        const glm::mat4 P = windowProjection();
+        glm::mat4 VP = P * ps::view::getCameraViewMatrix(), inv = glm::mat4(glm::inverse(glm::dmat4(VP)));
+        glm::mat4 inv_proj = glm::mat4(glm::inverse(glm::dmat4(P)));
         p.setUniform("u_invProj", glm::value_ptr(inv_proj));
         p.setUniform("u_viewProj", glm::value_ptr(VP));
         p.setUniform("u_invViewProj", glm::value_ptr(inv));
@@ -804,6 +832,13 @@ void Shadows::Apply(const Values& v, int visit, parameter transition) {
         polyscope::registerStructure(new ShadowPass());
     auto* pass = static_cast<ShadowPass*>(polyscope::getStructure(ShadowPass::type, "shadows"));
     pass->values = v;
+    // the other viewports have no shadows yet
+    Viewport::Show(pass, {});
+    static bool said = false;
+    if (v.darkness > 0 && !said && polyscope::view::getNumViewports() > 1) {
+        said = true;
+        spdlog::warn("shadows are only drawn in the full scene, not in the other viewports");
+    }
     pass->visit = visit;
     pass->transition = float(transition);
 }

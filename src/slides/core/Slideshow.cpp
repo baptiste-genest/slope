@@ -150,6 +150,7 @@ void slope::Slideshow::play() {
     if (display_slide_number)
         hud.drawSlideNumber(state.current);
 
+    hud.drawNotice();
     if (inGizmoMode())
         hud.drawGizmoMode(wm.isOpen(WindowType::Transform) ? "transform" : "parameter");
 
@@ -170,27 +171,9 @@ void slope::Slideshow::play() {
     // polyscope aims the gizmos at a window drawn first, hence under everything
     ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
 
+    Viewport::Arrange();
     Canvas::BeginRenderFov();
     output::liveStatus(*this);
-}
-
-// inverse of polyscope's tonemapping, so its clear colour lands on the slide colour
-static std::array<float, 4> inverseTonemap(std::array<float, 4> c) {
-    const auto& E = *polyscope::render::engine;
-    float rgb[3], lum = 0;
-    const float w[3] = {0.2126f, 0.7152f, 0.0722f};
-    for (int i = 0; i < 3; i++) {
-        rgb[i] = std::pow(std::clamp(c[i], 0.f, 1.f), E.gamma);
-        lum += w[i] * rgb[i];
-    }
-    if (lum <= 1e-6f)
-        return {0, 0, 0, c[3]};
-    // root of L²/wl² + (1-lum)L - lum = 0, the extended Reinhard solved for L
-    const float a = 1.f / (E.whiteLevel * E.whiteLevel), b = 1.f - lum;
-    const float L = (-b + std::sqrt(b * b + 4.f * a * lum)) / (2.f * a);
-    for (int i = 0; i < 3; i++)
-        c[i] = rgb[i] * (L / lum) / E.exposure;
-    return c;
 }
 
 void slope::Slideshow::updateBackground(parameter transition) {
@@ -241,7 +224,10 @@ void slope::Slideshow::renderSlide(TimeTypeSec t, Slide& CS, TimeObject& T) {
         if (t < 2 * transitionTime) {
             T.transition_parameter = std::min<parameter>(1, 0.5 * t / transitionTime);
             for (auto& c : common) {
-                auto st = transition(0.5 * t / transitionTime, PS[c], CS[c]);
+                scalar p = 0.5 * t / transitionTime;
+                if (std::dynamic_pointer_cast<Viewport>(c))
+                    p = Viewport::glide(p, PS[c], CS[c]);
+                auto st = transition(p, PS[c], CS[c]);
                 st.persistentTransform = PersistentTransform();
                 c->play(T, st);
             }
@@ -319,8 +305,7 @@ void slope::Slideshow::handleTransition() {
     for (auto& s : uniqueNext(transitions[state.current - 1]))
         s->enable();
 
-    if (!slides[state.current - 1].sameCamera(slides[state.current]))
-        slides[state.current].setCam();
+    slides[state.current].setCamAfter(slides[state.current - 1]);
 }
 
 // the one thing a deck item needs that the author has to invent
@@ -357,6 +342,7 @@ void slope::Slideshow::ImGuiWindowConfig() {
     ImGui::SetNextWindowSize(Canvas::size());
     ImGui::SetNextFrameWantCaptureMouse(false);
     ImGui::SetNextFrameWantCaptureKeyboard(true);
+    Viewport::NewFrame();
 }
 
 void slope::Slideshow::onWindowClose(GLFWwindow* w) {
@@ -578,7 +564,7 @@ void slope::Slideshow::initializeSlides() {
     talk_start = Time::now();
     time_tracker.load();
     time_tracker.start();
-    slides[state.current].setCam();
+    slides[state.current].setCam(true, true); // also after a reload of the deck
 }
 
 // Draws one frame without a window. It shows the current slide settled, or offline.dt seconds after its change.
@@ -642,9 +628,9 @@ void slope::Slideshow::drawOffline() {
         updateSun(dt, T.slide_progress);
         polyscope::options::transparencyMode = polyscope::TransparencyMode::None;
         // a flight starts at the middle of the transition. renderSlide can start one, so replay it again after
-        CameraView::replayFlight(dt - transitionTime);
+        Viewport::replayFlights(dt - transitionTime);
         renderSlide(dt, CS, T);
-        CameraView::replayFlight(dt - transitionTime);
+        Viewport::replayFlights(dt - transitionTime);
     }
     if (display_slide_number)
         hud.drawSlideNumber(state.current);
@@ -657,6 +643,7 @@ void slope::Slideshow::drawOffline() {
         draw->AddText(ImGui::GetFont(), size, at, IM_COL32(0, 0, 0, 255), offline.label.c_str());
     }
     ImGui::End();
+    Viewport::Arrange();
     Canvas::BeginRenderFov();
 }
 
@@ -684,7 +671,7 @@ void slope::Slideshow::stills(int count, const std::function<void(int)>& each) {
 void slope::Slideshow::beginChange(int i) {
     if (!initialized)
         initializeSlides();
-    CameraView::endReplay();
+    Viewport::endReplays();
     // Same state as after a key press, with the previous slide up and the change not handled.
     state.current = i;
     state.visit++;
@@ -733,7 +720,7 @@ void slope::Slideshow::settleChange() {
 }
 
 void slope::Slideshow::endOffline() {
-    CameraView::endReplay();
+    Viewport::endReplays();
     polyscope::state::userCallback = nullptr;
     offline = Offline();
 }
@@ -868,6 +855,7 @@ void slope::Slideshow::handleInputs() {
     return;
 #endif
     drag_editor.handle(slides[state.current], wm);
+    viewport_borders.handle(slides[state.current], drag_editor, !drag_editor.isActive() && !wm.isAnyOpen());
 
     if (wm.isModalOpen())
         return;
@@ -883,8 +871,10 @@ void slope::Slideshow::handleInputs() {
         PersistentTransform::saveAllDirty();
     }
 
-    if (!typing && ctrl && ImGui::IsKeyPressed(ImGuiKey_Z))
+    if (!typing && ctrl && ImGui::IsKeyPressed(ImGuiKey_Z)) {
+        viewport_borders.release();
         drag_editor.undo(slides[state.current], wm);
+    }
 
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !wm.isAnyOpen()) {
         if (LabelAnchor::hasDirty() || Params::hasDirty() || PersistentTransform::hasDirty() || file_editor.hasUnsaved() || time_tracker.hasRecordableSession())
@@ -939,7 +929,11 @@ void slope::Slideshow::addKeyboardInputs() {
     input_manager.addInput("copy a label for a new item", "N", ImGuiKey_N, [this]() { copyLabelSuggestion(); }, false);
     input_manager.addInput("reload latex", "L", ImGuiKey_L, [this]() { slope::LatexLoader::ReloadContentAndUpdate(); }, false);
     input_manager.addInput("show slide goto and timings", "Tab", ImGuiKey_Tab, [this]() { wm.Toggle(WindowType::SlideMenu); }, true);
-    input_manager.addInput("export current camera view", "C", ImGuiKey_C, [this]() { wm.Toggle(WindowType::Camera); }, true);
+    input_manager.addInput("save the camera of the scene, or of the viewport under the mouse", "C", ImGuiKey_C, [this]() {
+            if (!wm.Toggle(WindowType::Camera))
+                return;
+            const auto v = Viewport::Under(ImGui::GetIO().MousePos);
+            camera_exporter.open(v, v ? v->getCamera() : slides[state.current].camera); }, true);
     input_manager.addInput("show animation parameter tuner", "A", ImGuiKey_A, [this]() { wm.Toggle(WindowType::Tuner); }, true);
     input_manager.addInput("show polyscope GUI", "D", ImGuiKey_D, [this]() { wm.Toggle(WindowType::PolyscopeGUI); }, true);
     input_manager.addInput("edit hot-reloaded files", "E", ImGuiKey_E, [this]() {
@@ -950,6 +944,10 @@ void slope::Slideshow::addKeyboardInputs() {
                     file_editor.open(getFrameDeck());
                 file_editor.jumpToCurrentFrame();
             } }, true);
+    input_manager.addInput("show the borders of the viewports, drag them to resize", "B", ImGuiKey_B, [this]() {
+            viewport_borders.toggle();
+            if (viewport_borders.isVisible() && !ViewportBorders::any(slides[state.current]))
+                hud.notify("no viewport to resize on this slide"); }, false);
     input_manager.addInput("reset timings", "R", ImGuiKey_R, [this]() { time_tracker.reset(); }, true);
     input_manager.addInput("pause/resume the rehearsal timer", "M", ImGuiKey_M, [this]() { time_tracker.togglePause(); }, true);
 
@@ -988,9 +986,11 @@ void slope::Slideshow::handleGuizmos() {
 }
 
 void slope::Slideshow::displayPopUps() {
-    if (wm.isOpen(WindowType::Camera))
-        camera_exporter.drawPopup(wm);
-    else if (wm.isOpen(WindowType::Tuner))
+    if (wm.isOpen(WindowType::Camera)) {
+        const auto message = camera_exporter.drawPopup(wm);
+        if (!message.empty())
+            hud.notify(message);
+    } else if (wm.isOpen(WindowType::Tuner))
         Params::DrawPanel();
     else if (wm.isOpen(WindowType::FileEditor))
         file_editor.draw(wm);

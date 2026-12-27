@@ -5,6 +5,7 @@
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
 #include "content/config/Options.h"
 #include <fstream>
+#include <functional>
 #include "extern/json.hpp"
 
 namespace slope {
@@ -16,6 +17,18 @@ std::string removeResolutionFromCamfile(std::string json);
 
 class CameraView;
 using CameraViewPtr = std::shared_ptr<CameraView>;
+// What one camera remembers of its last view.
+struct CameraState {
+    struct Flight {
+        glm::mat4 start, target;
+        float start_fov, target_fov, seconds;
+    };
+    std::optional<vec> up;
+    std::optional<Flight> replayed;
+    // View at the end of the last move.
+    glm::mat4 landing = glm::mat4(1);
+};
+
 // A camera position that a slide can switch to.
 class CameraView {
 public:
@@ -42,11 +55,31 @@ public:
     static CameraViewPtr Add(std::string json_file, bool flyTo = false);
 
 public:
+    // View that frames objects. `look` gives the position and the target each time the view is enabled.
+    // The file views/<name>.json replaces it once it exists.
+    using Framing = std::function<void(glm::vec3& from, glm::vec3& to)>;
+    static CameraViewPtr Frame(const std::string& name, const Framing& look);
+    // Position from which a box fits in a view of this vertical fov, in degrees, and aspect ratio.
+    // The direction is the one of the view at the start of a show.
+    static void fit(const glm::vec3& lo, const glm::vec3& hi, float fov, float aspect, glm::vec3& from, glm::vec3& to);
+
+    bool isFraming() const { return bool(framing); }
+    // File of the view, or an empty string.
+    const std::string& getFile() const { return file; }
+    // Saves the current camera to a file, and uses it for this view if the file is its own.
+    // Returns false when the file cannot be written.
+    bool save(const std::string& path);
+    // True when both give the same camera. The other one was enabled before.
+    bool sameAs(const CameraView& other) const;
+
     // Moves the camera to the view. With allow_fly false, it jumps there at once, as needed
     // when going through the slide menu or skipping a frame.
     void enable(bool allow_fly = true) {
         const bool fly = flyTo && allow_fly;
-        replayed.reset();
+        State& state = *current;
+        state.replayed.reset();
+        if (framing)
+            frame();
         // polyscope's own flight lasts 0.4s, so jump, read the target, step back and fly there
         const glm::mat4 start = polyscope::view::getCameraViewMatrix();
         const float start_fov = polyscope::view::fov;
@@ -57,18 +90,23 @@ public:
                 polyscope::view::fov = saved_fov;
             polyscope::view::setCameraFromJson(jsonContent, false);
         } else {
+            if (framing) {
+                polyscope::view::fov = saved_fov;
+                polyscope::view::viewCenter = to; // dragging orbits around the objects
+            }
             // a saved view may have left another axis, and dragging orbits around it
             polyscope::view::upDir = closestAxis(up);
             polyscope::view::lookAt(from, to, up, false);
         }
-        scene_up = fromFile ? upAxisOf(polyscope::view::getCameraViewMatrix()) : toVec(closestAxis(up));
+        state.landing = polyscope::view::getCameraViewMatrix();
+        state.up = fromFile ? upAxisOf(polyscope::view::getCameraViewMatrix()) : toVec(closestAxis(up));
         if (!fly)
             return;
         const glm::mat4 target = polyscope::view::getCameraViewMatrix();
         const float target_fov = polyscope::view::fov;
         // polyscope flights use the real time, and an export does not
         if (Options::ExportMode) {
-            replayed = Flight{start, target, start_fov, target_fov, fly_seconds};
+            state.replayed = CameraState::Flight{start, target, start_fov, target_fov, fly_seconds};
             return;
         }
         polyscope::view::setCameraViewMatrix(start);
@@ -78,7 +116,7 @@ public:
     // Duration of the flight in seconds.
     void setFlightDuration(float seconds) { fly_seconds = seconds; }
     // Up axis of the last enabled view, or the one of polyscope if there is none.
-    static vec sceneUp() { return scene_up ? *scene_up : toVec(polyscope::view::upDir); }
+    static vec sceneUp() { return current->up ? *current->up : toVec(polyscope::view::upDir); }
     // Places the camera `seconds` after the start of the last flight. Used by exports.
     static void replayFlight(float seconds);
     // Moves the camera to the end of the last flight and forgets the flight.
@@ -103,13 +141,19 @@ private:
     }
 
     static vec toVec(polyscope::view::UpDir d);
-    static inline std::optional<vec> scene_up;
+public:
+    // What the camera of a viewport remembers, see Viewport::Scope. The full scene by default.
+    using State = CameraState;
+    static inline State main_state;
+    static inline State* current = &main_state;
 
-    struct Flight {
-        glm::mat4 start, target;
-        float start_fov, target_fov, seconds;
-    };
-    static inline std::optional<Flight> replayed;
+private:
+    // Reads the file again.
+    void read();
+    // Sets the view for a framing.
+    void frame();
+    std::string file;
+    Framing framing;
 
     bool fromFile = false;
     glm::vec3 from, to, up;

@@ -243,6 +243,21 @@ inline SlideManager& operator<<(SlideManager& SM, CameraViewPtr cam) {
     return SM;
 }
 
+inline SlideManager& operator<<(SlideManager& SM, const CameraInViewports& c) {
+    for (const auto& v : c.viewports)
+        if (v->isMain())
+            SM.getLastSlide().camera = c.camera;
+        else
+            SM.getLastSlide().cameras[v] = c.camera;
+    return SM;
+}
+
+// Places a viewport at its default place.
+inline SlideManager& operator<<(SlideManager& SM, const ViewportPtr& v) {
+    SM.addToLastSlide(v->place());
+    return SM;
+}
+
 inline SlideManager& operator<<(SlideManager& SM, const Background& bg) {
     SM.getLastSlide().background = bg.color;
     return SM;

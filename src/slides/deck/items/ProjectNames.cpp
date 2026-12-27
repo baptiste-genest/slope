@@ -87,7 +87,7 @@ void valuesOf(const std::string& deck, const std::string& key, std::set<std::str
 void setObjects(std::vector<std::string> names) { objects() = std::move(names); }
 
 bool known(const std::string& kind) {
-    static const std::set<std::string> k = {"items", "suns", "boards", "labels", "transforms", "cameras",
+    static const std::set<std::string> k = {"items", "suns", "boards", "viewports", "labels", "transforms", "cameras",
                                             "objects", "params", "colors", "snippets"};
     return k.count(kind) || extensions().count(kind);
 }
@@ -104,6 +104,11 @@ std::vector<std::string> list(const std::string& kind, const std::string& deck) 
             out.erase(off);
     } else if (kind == "boards")
         valuesOf(deck, "board", out);
+    else if (kind == "viewports") {
+        valuesOf(deck, "viewport", out);
+        valuesOf(deck, "in", out);
+        out.insert("main");
+    }
     else if (kind == "labels")
         out = filesWith(Options::ProjectViewsPath, {".pos"}, true);
     else if (kind == "transforms")

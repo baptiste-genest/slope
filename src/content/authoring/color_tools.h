@@ -74,6 +74,9 @@ public:
     }
 };
 
+// Inverse of the tone mapping of polyscope, so that a background color of polyscope appears as c.
+std::array<float, 4> inverseTonemap(std::array<float, 4> c);
+
 // Linear blend of two colors, giving c1 at t=0 and c2 at t=1.
 inline Color Lerp(const Color& c1, const Color& c2, float t) {
     Color result;

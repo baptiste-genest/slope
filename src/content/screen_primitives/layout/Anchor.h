@@ -19,6 +19,8 @@ struct AnchorState {
     // In radians.
     scalar angle = 0;
     scalar alpha = 1;
+    // Width and height of a viewport, relative to the slide. 0 for anything else.
+    double w = 0, h = 0;
 };
 
 // A screen position with an optional scale, angle and opacity, used to place primitives.
@@ -39,6 +41,9 @@ public:
     virtual scalar getAngle() const { return 0; }
 
     virtual scalar getAlpha() const { return 1; }
+
+    // Relative width and height, 0 when the anchor has none.
+    virtual vec2 getExtent() const { return vec2::Zero(); }
 };
 
 class AbsoluteAnchor;
@@ -129,6 +134,11 @@ public:
 
     virtual scalar getAlpha() const override {
         return readFromLabel().alpha;
+    }
+
+    virtual vec2 getExtent() const override {
+        const AnchorState s = readFromLabel();
+        return vec2(s.w, s.h);
     }
 
     // Stores a state for the label. Without overwrite, an existing state is kept.

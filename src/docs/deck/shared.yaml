@@ -25,4 +25,5 @@ scene:
   alpha: 0 to 1 | 1 | Opacity. The shadow gets lighter too.
   color: color or param | | Color of the object. With a name such as palette/bunny, you edit it in the Tuner. | colors
   no_shadow: "| | The object does not cast a shadow. It still receives the shadows of other objects."
+  in: name, or a list of names | main | Viewports that show the object. A new name creates a viewport. main is the full scene. | viewports
   group: name | | Name shared by several objects, to remove them together.

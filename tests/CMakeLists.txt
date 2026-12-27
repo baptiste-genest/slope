@@ -55,6 +55,11 @@ target_link_libraries(test_shadow_image PRIVATE slope)
 add_test(NAME shadow_image COMMAND test_shadow_image)
 set_tests_properties(shadow_image PROPERTIES SKIP_RETURN_CODE 125)
 
+add_executable(test_viewports test_viewports.cpp)
+target_link_libraries(test_viewports PRIVATE slope)
+add_test(NAME viewports COMMAND test_viewports)
+set_tests_properties(viewports PROPERTIES SKIP_RETURN_CODE 125)
+
 add_executable(test_deck_arrow_replace test_deck_arrow_replace.cpp)
 target_link_libraries(test_deck_arrow_replace PRIVATE slope)
 add_test(NAME deck_arrow_replace COMMAND test_deck_arrow_replace)

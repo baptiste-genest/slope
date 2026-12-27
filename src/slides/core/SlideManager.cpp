@@ -1,4 +1,5 @@
 #include "slides/core/SlideManager.h"
+#include "slides/core/SlideViewports.h"
 #include "spdlog/spdlog.h"
 #include <spdlog/spdlog.h>
 
@@ -48,6 +49,7 @@ slope::Primitives& slope::SlideManager::uniqueNext(TransitionSets& S) { return s
 
 void slope::SlideManager::precomputeTransitions() {
     initialized = true;
+    SlideViewports::complete(slides);
     appearing_primitives.resize(slides.size());
     for (auto& p : slides[0])
         appearing_primitives[0].push_back(p.first);
@@ -135,11 +137,15 @@ void slope::SlideManager::addToLastSlide(PrimitivePtr ptr, const StateInSlide& s
         }
     }
     last_primitive_inserted = ptr;
-    slides.back().add(ptr, sis, forced_order);
+    auto& slide = slides.back();
+    const auto was = slide.find(ptr);
+    const auto before = was == slide.end() ? std::vector<ViewportPtr>() : was->second.viewports;
+    slide.add(ptr, sis, forced_order);
+    SlideViewports::placed(slide, ptr, before);
 }
 
 void slope::SlideManager::removeFromCurrentSlide(PrimitivePtr ptr) {
-    slides.back().remove(ptr);
+    SlideViewports::remove(slides.back(), ptr);
 }
 
 void slope::SlideManager::removeFromCurrentSlide(const PrimitiveGroup& G) {
@@ -299,6 +305,10 @@ slope::StateInSlide slope::transition(parameter t, const StateInSlide& sa, const
     St.angle = std::lerp(sa.getAngle(), sb.getAngle(), t);
     St.LocalToWorld = Transform::Interpolate(sa.getLocalToWorld(), sb.getLocalToWorld(), t);
     St.scale = std::lerp(sa.getScale(), sb.getScale(), t);
+    St.extent = lerp(sa.getExtent(), sb.getExtent(), t);
+    // the middle is when a new viewport appears
+    St.viewports = t < 0.5 ? sa.viewports : sb.viewports;
+    St.look = t < 0.5 ? sa.look : sb.look;
     // a primitive that changes support between two slides blends instead of snapping
     if (sa.hasPlane() || sb.hasPlane()) {
         auto end = [](const StateInSlide& s) {

@@ -67,10 +67,18 @@ void slope::DragEditor::captureUndo(const std::vector<PrimitivePtr>& prims, Slid
 void slope::DragEditor::commitUndo() {
     if (pending_committed || pending_undo.empty())
         return;
-    undo_stack.push_back(pending_undo);
+    pushUndo(pending_undo);
+    pending_committed = true;
+}
+
+void slope::DragEditor::pushUndo(const UndoEntry& entry) {
+    undo_stack.push_back(entry);
     if (undo_stack.size() > max_undo)
         undo_stack.erase(undo_stack.begin());
-    pending_committed = true;
+}
+
+void slope::DragEditor::addUndo(const std::string& label, const AnchorState& state) {
+    pushUndo({{label, state}});
 }
 
 bool slope::DragEditor::undo(Slide& cs, WindowManager& wm) {
@@ -382,6 +390,7 @@ void slope::DragEditor::handle(Slide& cs, WindowManager& wm) {
         return;
     }
 
+    const auto viewport = std::dynamic_pointer_cast<Viewport>(selected_primitive);
     constexpr scalar zoom = 1.1;
     constexpr scalar angle_step = M_PI / 72; // 2.5 degrees
     constexpr scalar alpha_step = 0.05;
@@ -393,7 +402,9 @@ void slope::DragEditor::handle(Slide& cs, WindowManager& wm) {
                 lab->writeAngleAtLabel(lab->getAngle() + dir * angle_step);
             else
                 spdlog::warn("[editor] this primitive cannot be rotated");
-        } else if (shift)
+        } else if (shift && viewport)
+            spdlog::warn("[editor] a viewport cannot be transparent");
+        else if (shift)
             lab->writeAlphaAtLabel(std::clamp<scalar>(lab->getAlpha() + dir * alpha_step, 0, 1));
         else
             lab->writeScaleAtLabel(dir > 0 ? lab->getScale() * zoom : lab->getScale() / zoom, true);

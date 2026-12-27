@@ -16,6 +16,8 @@ class HUD {
     std::vector<int> slide_numbers;
     std::vector<PrimitiveInSlide> slide_number_display;
     std::vector<bool> title_ends; // the next slide has another title
+    std::string notice;
+    TimeStamp notice_start;
 
 public:
     // Number the HUD shows on slide i, from 1, or 0 for none.
@@ -33,6 +35,9 @@ public:
     void drawPauseIndicator(float elapsed, float duration) const;
     // Draws the name of the active gizmo mode.
     void drawGizmoMode(const std::string& what) const;
+    // Shows a short message at the bottom of the slide for a moment.
+    void notify(const std::string& text);
+    void drawNotice() const;
     // Draws in the bottom left corner the files whose last reload failed.
     // Returns the file that was clicked, or an empty path.
     std::filesystem::path drawReloadErrors(const std::map<std::filesystem::path, std::string>& errors) const;

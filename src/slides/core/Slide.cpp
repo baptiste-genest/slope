@@ -32,7 +32,7 @@ void slope::Slide::add(PrimitivePtr p, const vec2& pos) {
     add(p, StateInSlide(pos));
 }
 
-std::vector<slope::PrimitiveInSlide> slope::Slide::getDepthSorted() {
+std::vector<slope::PrimitiveInSlide> slope::Slide::getDepthSorted() const {
     std::vector<PrimitiveInSlide> rslt;
     for (const auto& pis : *this) {
         rslt.push_back(pis);
@@ -86,13 +86,31 @@ std::string slope::Slide::getTitle() const {
     return title_primitive->content;
 }
 
-void slope::Slide::setCam(bool fly) const {
-    if (camera)
+void slope::Slide::setCam(bool fly, bool keep_turned) const {
+    if (camera && Viewport::used())
+        Viewport::Main()->setCamera(camera, fly);
+    else if (camera)
         camera->enable(fly);
-    /*
+    for (const auto& [v, view] : cameras)
+        v->setCamera(view, fly, keep_turned);
+}
+
+void slope::Slide::setCamAfter(const Slide& previous) const {
+    if (camera && !sameCamera(previous)) {
+        if (Viewport::used())
+            Viewport::Main()->setCamera(camera, true);
         else
-            polyscope::view::resetCameraToHomeView();
-        */
+            camera->enable();
+    }
+    for (const auto& [v, view] : cameras) {
+        const auto before = previous.cameras.find(v);
+        if (before == previous.cameras.end()) {
+            // a new viewport has no view to fly from
+            if (!v->joinCamera(view))
+                v->setCamera(view, false);
+        } else if (before->second != view)
+            v->setCamera(view, true);
+    }
 }
 
 bool slope::Slide::sameCamera(const Slide& other) const {

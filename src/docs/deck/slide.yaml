@@ -40,14 +40,45 @@ sun:
 
 camera:
   value: name of a view | cameras
-  does: Moves the 3D camera to a view. Press C to save the current view.
+  does: Moves the 3D camera to a view. Press C to save the current view, or the one of the viewport under the mouse.
   keys:
     fly: seconds or true | false | Time to move from the previous view. With true, it takes 1 second.
+    in: name, or a list of names | main | Viewports that use this view. With a list, they turn together. | viewports
   example: |
     - camera: front
     - step
     - camera: side
       fly: 2  # moves there in 2 seconds
+
+viewport:
+  value: name | viewports
+  does: Part of the slide with its own 3D view. An object with "in:" already creates it, so write this item only to change it. Press C over a viewport to save its camera with a name. main is the full scene.
+  keys:
+    at: label or [x, y] | the name | Place of the viewport. Drag it with Ctrl + click. To resize it, press B and drag a border. | labels
+    below: name of an item | | Puts it below this item. | items
+    above: name of an item | | Puts it above this item. | items
+    right_of: name of an item | | Puts it on the right of this item. | items
+    left_of: name of an item | | Puts it on the left of this item. | items
+    padding: number | 0.01 | Space between the viewport and the item.
+    offset: "[x, y] | [0, 0] | Distance from its place."
+    zoom: number | 1 | Size. It can change during a transition.
+    resolution: "[w, h] | [0.45, 0.7] | Size of a viewport placed with at: [x, y]. The width and the height of the slide are 1."
+    background: color or param | | Color behind the objects. Without it, you see the slide. | colors
+    color: color or param | | Color of the line around the viewport. Without it, there is no line. | colors
+    thickness: pixels | 3 | Width of the line.
+    depth: whole number | 0 | A viewport with a larger number is in front.
+    group: name | | Name shared by several items, to remove them together.
+    alpha: "| | Not possible for a viewport. Use the alpha of its objects."
+    rot: "| | Not possible for a viewport. Turn its camera."
+    on: "| | Not possible for a viewport."
+  example: |
+    - object: bunny
+      in: [main, detail]
+    - viewport: detail  # on top of the scene
+      color: palette/line  # edit it in the Tuner
+    - step
+    - viewport: main  # the scene moves to make room
+      at: scene_left
 
 set:
   value: name of an item | items
@@ -59,6 +90,9 @@ set:
     fill_color: color or param | | New color inside a box. | colors
     thickness: pixels | | New line width of an arrow or a box.
     filled: true or false | | Fills the box. With false, the box is empty.
+    in: name, or a list of names | | Shows a 3D object in these viewports. | viewports
+    background: color or param | | New color behind the objects of a viewport. | colors
+    resolution: "[w, h] | | New size of a viewport placed with at: [x, y]."
   example: |
     - step
     - set: intro

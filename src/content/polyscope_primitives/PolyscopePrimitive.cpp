@@ -1,5 +1,6 @@
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
 #include "content/polyscope_primitives/Shadows.h"
+#include "content/polyscope_primitives/Viewport.h"
 
 size_t slope::PolyscopePrimitive::count = 0;
 std::vector<glm::vec3> slope::PolyscopePrimitive::colors = {};
@@ -84,6 +85,7 @@ void slope::PolyscopePrimitive::apply(const StateInSlide& sis) {
     syncColor();
     polyscope_ptr->setTransparency(sis.getAlpha());
     Shadows::Cast(polyscope_ptr, sis.shadow);
+    Viewport::Show(polyscope_ptr, sis.viewports);
     setTransform(sis);
 }
 
@@ -174,6 +176,36 @@ glm::vec3 slope::PolyscopePrimitive::nextPaletteColor() {
 
 void slope::PolyscopePrimitive::setTransform(const StateInSlide& sis) {
     polyscope_ptr->setTransform(sis.getLocalToWorld().getMatrix() * localTransform.getMatrix());
+}
+
+void slope::PolyscopePrimitive::growBox(const StateInSlide& sis, glm::vec3& lo, glm::vec3& hi) const {
+    if (polyscope_ptr == nullptr)
+        return;
+    glm::vec3 a(INFINITY), b(-INFINITY);
+    const glm::mat4 T = sis.getLocalToWorld().getMatrix() * localTransform.getMatrix();
+    auto grow = [&](const glm::vec3& p) {
+        const glm::vec3 w(T * glm::vec4(p, 1));
+        a = glm::min(a, w);
+        b = glm::max(b, w);
+    };
+    // spheres and tubes are wider than their points
+    float radius = 0;
+    // the box of polyscope is only computed at registration, so a moving point needs its current position
+    auto read = [&](polyscope::render::ManagedBuffer<glm::vec3>& points, float r) {
+        radius = r;
+        points.ensureHostBufferPopulated();
+        std::for_each(points.begin(), points.end(), grow);
+    };
+    if (auto* p = dynamic_cast<polyscope::PointCloud*>(polyscope_ptr))
+        read(p->points, float(p->getPointRadius()));
+    else if (auto* c = dynamic_cast<polyscope::CurveNetwork*>(polyscope_ptr))
+        read(c->nodePositions, c->getRadius());
+    else if (auto* m = dynamic_cast<polyscope::SurfaceMesh*>(polyscope_ptr))
+        read(m->vertexPositions, 0);
+    else
+        std::tie(a, b) = polyscope_ptr->boundingBox();
+    lo = glm::min(lo, a - radius);
+    hi = glm::max(hi, b + radius);
 }
 
 slope::vec slope::PolyscopePrimitive::worldVertex(size_t i) const {

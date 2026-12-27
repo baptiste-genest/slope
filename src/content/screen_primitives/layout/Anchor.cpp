@@ -37,6 +37,15 @@ std::string LabelAnchor::suggestLabel() {
     return "";
 }
 
+// the size is written only for a viewport, so the other files do not change
+static void writeState(std::ofstream& file, const AnchorState& s) {
+    file << s.x << " " << s.y << " " << s.scale
+         << " " << s.angle << " " << s.alpha;
+    if (s.w > 0 && s.h > 0)
+        file << " " << s.w << " " << s.h;
+    file << std::endl;
+}
+
 void LabelAnchor::writeAtLabel(const AnchorState& s, bool overwrite) const {
     std::error_code ec;
     std::filesystem::create_directories(slope::Options::ProjectViewsPath, ec);
@@ -51,8 +60,7 @@ void LabelAnchor::writeAtLabel(const AnchorState& s, bool overwrite) const {
             spdlog::error("could not open file {}", filepath);
             throw std::runtime_error("could not open file");
         }
-        file << s.x << " " << s.y << " " << s.scale
-             << " " << s.angle << " " << s.alpha << std::endl;
+        writeState(file, s);
     }
 }
 
@@ -123,8 +131,7 @@ void LabelAnchor::saveAllDirty() {
             unsaved.insert(lbl);
             continue;
         }
-        file << v.x << " " << v.y << " " << v.scale
-             << " " << v.angle << " " << v.alpha << std::endl;
+        writeState(file, v);
     }
     dirty_labels = std::move(unsaved);
     if (dirty_labels.empty())
@@ -164,6 +171,8 @@ AnchorState LabelAnchor::readFromLabel() const {
         rslt.angle = 0;
     if (!(file >> rslt.alpha))
         rslt.alpha = 1;
+    if (!(file >> rslt.w >> rslt.h))
+        rslt.w = rslt.h = 0;
 
     session_cache[label] = rslt;
     return rslt;

@@ -41,6 +41,17 @@ public:
     // so input, flights and saved views only ever see the real one. Call at the end of the frame's callback.
     static void BeginRenderFov();
 
+    // Places the 3D scene in a rectangle of the slide, given by its center and size. Update() gives it the whole slide.
+    static void SetScene(const vec2& center, const vec2& size);
+    // True when the scene has the whole slide.
+    static bool sceneIsFull() { return scene_full; }
+    // Rectangle of the window that polyscope draws the scene in, as x, y, width and height between 0 and 1.
+    static std::array<float, 4> sceneInWindow();
+    // A rectangle of the slide in the same form.
+    static std::array<float, 4> inWindow(const vec2& center, const vec2& size);
+    // Turns the projection of a rectangle of the window into the projection of the whole window.
+    static glm::mat4 widen(glm::mat4 projection, const std::array<float, 4>& in_window);
+
     // The projection polyscope rasterizes with, clip space of the whole window.
     static glm::mat4 renderedProjection();
     // The projection seen from the canvas, clip space of the canvas, and its vertical fov in degrees.
@@ -54,6 +65,8 @@ private:
     static scalar squeeze;
     static bool fov_swapped;
     static float real_fov, swapped_fov;
+    static bool scene_full;
+    static vec2 scene_center, scene_size;
 
     static void restoreFov();
 };

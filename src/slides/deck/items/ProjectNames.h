@@ -10,7 +10,7 @@ namespace slope {
 namespace ProjectNames {
 
 // Names of a kind, sorted. `deck` is the text of the open deck.
-//   items, suns, boards            names written in the deck
+//   items, suns, boards, viewports names written in the deck
 //   labels, transforms, cameras    files of the views folder
 //   objects                        objects registered in C++ or Python
 //   params, colors, snippets       names from the Tuner and from the Lua files

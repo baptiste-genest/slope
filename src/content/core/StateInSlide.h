@@ -11,8 +11,13 @@
 #include "content/polyscope_primitives/LiveTransform.h"
 #include "content/screen_primitives/gpu/PlaneWarp.h"
 #include <optional>
+#include <vector>
 
 namespace slope {
+
+class Viewport;
+using ViewportPtr = std::shared_ptr<Viewport>;
+struct ViewportLook;
 
 // Moves a position given in screen units.
 using RelativePlacer = std::function<vec2(vec2)>;
@@ -43,6 +48,13 @@ struct StateInSlide {
     PersistentTransform persistentTransform;
     // Transform of a scene primitive, evaluated every frame inside the frame of the label.
     std::optional<LiveTransform> liveTransform;
+
+    // Viewports that show a scene primitive. Empty for the full scene only.
+    std::vector<ViewportPtr> viewports;
+    // Width and height of a viewport relative to the slide, when its anchor has none.
+    vec2 extent = vec2::Zero();
+    // Background and line of a viewport, null for the default ones.
+    std::shared_ptr<const ViewportLook> look;
 
     // Plane on which a screen primitive is pasted.
     PlanePlacement plane;
@@ -120,6 +132,12 @@ struct StateInSlide {
         if (anchor->isPersistent())
             return anchor->getAlpha() * alpha;
         return alpha;
+    }
+
+    // Width and height of a viewport, before the scale.
+    vec2 getExtent() const {
+        const vec2 stored = anchor->getExtent();
+        return stored(0) > 0 ? stored : extent;
     }
 
     // Position in screen pixels, where ImGui draws.

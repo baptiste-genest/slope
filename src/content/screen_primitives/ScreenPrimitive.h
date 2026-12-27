@@ -45,7 +45,7 @@ public:
     // Moves the anchor to p.
     void updateAnchor(const vec2& p);
     // Copies position, scale and angle from a state, so a primitive not drawn yet has the right size.
-    void syncToState(const StateInSlide& sis);
+    virtual void syncToState(const StateInSlide& sis);
 
     // Places the primitive at the relative position p.
     ScreenPrimitiveInSlide at(const vec2& p, scalar alpha = 1);

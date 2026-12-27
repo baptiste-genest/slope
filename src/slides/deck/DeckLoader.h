@@ -2,6 +2,7 @@
 #define DECKLOADER_H
 
 #include "slides/deck/items/SunItems.h"
+#include "slides/deck/items/ViewportItem.h"
 #include "slides/core/SlideManager.h"
 #include "content/core/PrimitiveGroup.h"
 #include "content/config/io.h"
@@ -440,6 +441,10 @@ private:
 
     // Primitive of each name, collected during the build in the order of the deck.
     std::map<std::string, PrimitivePtr> named;
+    // Viewports of the deck, whose names are apart from those of the items.
+    ViewportItems viewports;
+    // Item or viewport of this name, or null. It is an error when both exist.
+    PrimitivePtr findNamed(const std::string& name) const;
     // Deck line of every item of the parsed source, found by address, used in warnings and errors.
     std::unordered_map<const json*, int> line_of;
     int lineOf(const json& item) const {

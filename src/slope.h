@@ -22,6 +22,7 @@
 #include "content/config/io.h"
 #include "content/polyscope_primitives/CameraView.h"
 #include "content/polyscope_primitives/Sun.h"
+#include "content/polyscope_primitives/Viewport.h"
 #include "content/screen_primitives/widgets/ImGuiWidgets.h"
 #include "slides/ui/Panel.h"
 #include "content/polyscope_primitives/VolumeGrid.h"

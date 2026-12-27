@@ -105,6 +105,9 @@ void warnUnknownKeys(const json& item) {
     const ItemSpec* spec = findItemSpec(item);
     if (!spec)
         return;
+    if (item.contains("in") && !spec->fields.count("in"))
+        throw std::runtime_error("\"in:\" places an object of the 3D scene in a viewport, and \"" + spec->type +
+                                 "\" is not one. Place it next to the viewport, as in \"below: left\"");
     // "arrow: id" or a bare "arrow:" takes its fields beside it, "arrow: {...}" inside
     const bool flat_arrow = spec->type == "arrow" && !item["arrow"].is_object();
     for (const auto& [key, val] : item.items())

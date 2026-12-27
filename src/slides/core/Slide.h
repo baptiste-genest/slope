@@ -5,8 +5,10 @@
 #include "content/screen_primitives/ScreenPrimitive.h"
 #include "content/polyscope_primitives/CameraView.h"
 #include "content/polyscope_primitives/Sun.h"
+#include "content/polyscope_primitives/Viewport.h"
 #include "content/authoring/color_tools.h"
 #include <optional>
+#include <set>
 
 namespace slope {
 
@@ -31,7 +33,7 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     void add(PrimitivePtr p, const StateInSlide& sis, int forced_order);
 
     // Primitives in drawing order, by depth and then by insertion, so the first added is behind.
-    std::vector<PrimitiveInSlide> getDepthSorted();
+    std::vector<PrimitiveInSlide> getDepthSorted() const;
 
     // Rank at which a primitive was added to this slide, or -1 if it is absent.
     int orderOf(const PrimitivePtr& p) const;
@@ -45,6 +47,10 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     // Title of the slide, set by a primitive that is marked exclusive.
     TextualPrimitivePtr title_primitive = nullptr;
     CameraViewPtr camera = nullptr;
+    // Cameras of the other viewports. Those without one get it from SlideViewports::complete.
+    std::map<ViewportPtr, CameraViewPtr> cameras;
+    // Viewports placed by hand, which stay on the slide without objects.
+    std::set<ViewportPtr> named_viewports;
     // When unset, the "background" parameter of the deck is used, see Slideshow.
     std::optional<Color> background;
     // Sun of this slide, if any. The next frame starts with kept_sun.
@@ -61,8 +67,11 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     // Text of the title, or an empty string.
     std::string getTitle() const;
 
-    // Moves the camera to the view of the slide, smoothly when fly is true. Does nothing when the slide has no camera.
-    void setCam(bool fly = true) const;
+    // Moves the cameras to the views of the slide, smoothly when fly is true. The full scene stays when the slide has no camera.
+    // With keep_turned, the viewports whose camera was turned by hand keep it.
+    void setCam(bool fly = true, bool keep_turned = false) const;
+    // Same, when coming from the previous slide. The cameras that both slides use do not move.
+    void setCamAfter(const Slide& previous) const;
 
     // True when both slides use the same camera view, or both have none.
     bool sameCamera(const Slide& other) const;

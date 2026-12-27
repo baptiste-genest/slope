@@ -19,6 +19,7 @@
 #include "slides/ui/DragEditor.h"
 #include "slides/capture/TimeTracker.h"
 #include "slides/capture/CameraExporter.h"
+#include "slides/ui/ViewportBorders.h"
 #include "slides/ui/HUD.h"
 #include "slides/ui/FileEditor.h"
 
@@ -110,6 +111,7 @@ public:
 private:
     DragEditor drag_editor;
     TimeTracker time_tracker;
+    ViewportBorders viewport_borders;
     CameraExporter camera_exporter;
     HUD hud;
     FileEditor file_editor;

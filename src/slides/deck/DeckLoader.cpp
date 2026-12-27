@@ -468,10 +468,19 @@ PrimitivePtr DeckLoader::cachedItem(const json& item, const std::string& key,
 }
 
 PrimitivePtr DeckLoader::resolve(const std::string& name) const {
-    auto it = named.find(name);
-    if (it == named.end())
+    auto found = findNamed(name);
+    if (!found)
         throw std::runtime_error("deck references unknown item \"" + name + "\" (declared later, or missing an id?)");
-    return it->second;
+    return found;
+}
+
+PrimitivePtr DeckLoader::findNamed(const std::string& name) const {
+    const auto it = named.find(name);
+    const PrimitivePtr viewport = viewports.find(name);
+    if (it != named.end() && viewport)
+        throw std::runtime_error("\"" + name + "\" is the name of an item and of a viewport. Give the item another "
+                                 "name with \"id:\", or rename the viewport");
+    return it != named.end() ? it->second : viewport;
 }
 
 // A 3 component value is a world position in the scene. A 2 component one is a
@@ -712,6 +721,7 @@ void DeckLoader::buildImpl(SlideManager& show) {
     for (const auto& [name, o] : instantiated_groups) objects.push_back(name);
     ProjectNames::setObjects(std::move(objects));
     sun_items.clear();
+    viewports.clear();
     applyDeckConfig();
     loadLatexResources();
     // read at every build, so a "snippets:" line added live is loaded. Loading is
@@ -822,6 +832,11 @@ void DeckLoader::buildImpl(SlideManager& show) {
                     throw std::runtime_error("the template uses a group with \"step\", it is "
                                              "added to the first step of every frame");
                 template_items = show.getLastSlide().getDepthSorted();
+                // a viewport that only came with its objects comes back with them
+                std::erase_if(template_items, [&](const PrimitiveInSlide& pis) {
+                    auto v = std::dynamic_pointer_cast<Viewport>(pis.first);
+                    return v && !show.getLastSlide().named_viewports.count(v);
+                });
                 template_built = true;
             } else {
                 for (const auto& [ptr, sis] : template_items)
@@ -1591,6 +1606,8 @@ static const char* deckPlacement(const json& item) {
 }
 
 static void refuseOverride(const std::string& object, const StateInSlide& cpp, const json& item) {
+    if (item.contains("in") && !cpp.viewports.empty())
+        throw std::runtime_error("\"" + object + "\" is already placed in a viewport in C++, so the deck cannot give it \"in:\"");
     const char* key = deckPlacement(item);
     if (!key || !definesPlacement(cpp))
         return;
@@ -1611,8 +1628,8 @@ static void requireGizmo(const std::string& object, const json& item) {
                                                                       "and a scene item is placed at 3D gizmos");
 }
 
-// "at:", "transform:" and "alpha:" of a scene item, over the state it already has
-static void placeScene(StateInSlide& sis, const json& item) {
+// "at:", "transform:", "alpha:" and "in:" of a scene item, over the state it already has
+static void placeScene(StateInSlide& sis, const json& item, const std::vector<ViewportPtr>& in) {
     if (item.contains("at") && !item["at"].is_string())
         throw std::runtime_error("\"at:\" of a scene item names a transform label. A position "
                                  "goes in \"transform: {pos: [x, y, z]}\"");
@@ -1623,6 +1640,8 @@ static void placeScene(StateInSlide& sis, const json& item) {
     if (item.contains("alpha"))
         sis.alpha = item["alpha"].get<scalar>();
     applyShadow(sis, item);
+    if (!in.empty())
+        sis.viewports = in;
 }
 
 // the state a C++ registration gave this primitive, null when it is not a registered object
@@ -1643,8 +1662,8 @@ static const StateInSlide* registeredState(const std::map<std::string, Primitive
 // Handles "at:" and "transform:" on a registered group, at its definition or in a "set".
 // It is refused when a member already places itself, and otherwise given to the scene members that have no place.
 static bool placeGroup(SlideManager& show, const std::string& name, const PrimitiveGroup& G,
-                       const json& item) {
-    if (!deckPlacement(item) && !item.contains("no_shadow"))
+                       const json& item, const std::vector<ViewportPtr>& in) {
+    if (!deckPlacement(item) && !item.contains("no_shadow") && in.empty())
         return false;
     for (const auto& [ptr, sis] : G.buffer)
         refuseOverride(name, sis, item);
@@ -1665,7 +1684,7 @@ static bool placeGroup(SlideManager& show, const std::string& name, const Primit
         }
         auto now = slide.find(ptr);
         StateInSlide state = now != slide.end() ? now->second : sis;
-        placeScene(state, item);
+        placeScene(state, item, in);
         show.addToLastSlide(ptr, state);
         any = true;
     }
@@ -1680,6 +1699,7 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         show.markKeyframe(item["keyframe"].get<std::string>());
         return;
     }
+    const std::vector<ViewportPtr> in = item.contains("in") ? viewports.readIn(item) : std::vector<ViewportPtr>();
     if (item.contains("remove")) {
         auto removeOne = [&](const std::string& name) {
             if (instantiated_groups.count(name)) {
@@ -1708,12 +1728,12 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         const std::string set_name = item["set"].get<std::string>();
         // For a group, the placement goes to its scene members that the C++ left without a place.
         if (!named.count(set_name) && instantiated_groups.count(set_name)) {
-            if (!deckPlacement(item))
-                throw std::runtime_error("\"set\" of the group \"" + set_name + "\" needs an \"at:\" label or a \"transform:\"");
+            if (!deckPlacement(item) && in.empty())
+                throw std::runtime_error("\"set\" of the group \"" + set_name + "\" needs an \"at:\" label, a \"transform:\" or \"in:\"");
             for (const auto& [ptr, sis] : instantiated_groups[set_name].buffer)
                 if (!show.getLastSlide().contains(ptr))
                     throw std::runtime_error("\"set\" of the group \"" + set_name + "\", which is not on this slide");
-            placeGroup(show, set_name, instantiated_groups[set_name], item);
+            placeGroup(show, set_name, instantiated_groups[set_name], item, in);
             for (const auto& [ptr, sis] : instantiated_groups[set_name].buffer)
                 used_primitives.insert(ptr);
             return;
@@ -1728,17 +1748,33 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             auto now = slide.find(std::static_pointer_cast<Primitive>(poly));
             if (now == slide.end())
                 throw std::runtime_error("\"set\" of an item that is not on this slide");
-            if (!item.contains("at") && !item.contains("transform") && !item.contains("no_shadow"))
+            if (!item.contains("at") && !item.contains("transform") && !item.contains("no_shadow") && in.empty())
                 throw std::runtime_error("\"set\" of a scene item needs an \"at:\" label, a "
-                                         "\"transform:\" or \"no_shadow\"");
+                                         "\"transform:\", \"in:\" or \"no_shadow\"");
             // what the set does not say, alpha included, stays as it was
             StateInSlide state = now->second;
-            placeScene(state, item);
+            placeScene(state, item, in);
             show.addToLastSlide(poly, state);
             used_primitives.insert(poly);
             return;
         }
         auto prim = resolveScreen(set_name);
+        if (auto v = std::dynamic_pointer_cast<Viewport>(prim)) {
+            ViewportItems::check(set_name, item);
+            // the full scene is on every slide
+            if (v->isMain() && !show.getLastSlide().contains(v))
+                show << v;
+            const auto now = show.getLastSlide().find(v);
+            if (now == show.getLastSlide().end())
+                throw std::runtime_error("\"set\" of the viewport \"" + set_name + "\", which is not on this slide");
+            const StateInSlide before = now->second;
+            placeScreenItem(show, v, item, "", true);
+            ViewportItems::applyOptions(show, v, item, &before);
+            return;
+        }
+        for (const char* k : {"in", "background", "resolution"})
+            if (item.contains(k))
+                throw std::runtime_error("\"" + set_name + "\" is a 2D item, so it does not take \"" + k + ":\"");
         refuseShadow(set_name, item);
         if (item.contains("depth"))
             prim->setDepth(item["depth"].get<int>());
@@ -1772,7 +1808,7 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
                                                                "it has no \"uniforms\", \"textures\" or \"view\" of "
                                                                "its own : those belong to a single shader");
             const auto& G = instantiated_groups[name];
-            if (!placeGroup(show, name, G, item))
+            if (!placeGroup(show, name, G, item, in))
                 show << G;
             for (const auto& [ptr, sis] : G.buffer)
                 markUsed(ptr);
@@ -1802,6 +1838,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         }
         if (!pis.first->isPolyscopePrimitive())
             refuseShadow(name, item);
+        if (!pis.first->isPolyscopePrimitive() && !in.empty())
+            throw std::runtime_error("\"" + name + "\" is not an object of the 3D scene, so it does not take \"in:\"");
         if (pis.first->isScreenSpace()) {
             const bool own = !deckPlacement(item) && definesPlacement(pis.second);
             placeScreenItem(show, std::static_pointer_cast<ScreenPrimitive>(pis.first), item, name,
@@ -1811,6 +1849,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         if (pis.first->isPolyscopePrimitive() && (item.contains("at") || item.contains("transform")))
             pis = placeSceneItem(std::static_pointer_cast<PolyscopePrimitive>(pis.first), item);
         applyShadow(pis.second, item);
+        if (!in.empty())
+            pis.second.viewports = in;
         show.addToLastSlide(pis);
         markUsed(pis.first);
     } else if (const ItemSpec* spec = sceneSpecOf(item)) {
@@ -1821,6 +1861,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         nameItem(name, prim, item.contains("id"));
         auto pis = placeSceneItem(std::static_pointer_cast<PolyscopePrimitive>(prim), item);
         applyShadow(pis.second, item);
+        if (!in.empty())
+            pis.second.viewports = in;
         show.addToLastSlide(pis);
         markUsed(prim);
     } else if (item.contains("arrow")) {
@@ -1881,8 +1923,8 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
                 return e;
             }
             std::string s = v;
-            if (named.count(s)) {
-                auto sp = std::dynamic_pointer_cast<ScreenPrimitive>(named[s]);
+            if (auto known = findNamed(s)) {
+                auto sp = std::dynamic_pointer_cast<ScreenPrimitive>(known);
                 if (!sp)
                     throw std::runtime_error("arrow endpoint \"" + s + "\" is not a screen primitive");
                 return Arrow2D::Attach(sp);
@@ -2012,6 +2054,16 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             nameItem(item["id"].get<std::string>(), prim, true);
 
         buildStackChildren(show, prim, item["stack"]);
+    } else if (item.contains("viewport")) {
+        const auto v = viewports.read(item);
+        const std::string label = ViewportItems::defaultLabel(v);
+        if (deckPlacement(item) || !label.empty())
+            placeScreenItem(show, v, item, label);
+        else {
+            show << v;
+            markUsed(v);
+        }
+        ViewportItems::applyOptions(show, v, item);
     } else if (item.contains("camera")) {
         std::string name = item["camera"];
         // a camera cuts unless asked to fly, fly: <seconds> sets the duration
@@ -2030,7 +2082,10 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             }
             camera_cache[key] = entry;
         }
-        show << camera_cache[key].cam;
+        if (in.empty())
+            show << camera_cache[key].cam;
+        else
+            show << In(in, camera_cache[key].cam);
     } else if (item.contains("background")) {
         const auto& b = item["background"];
         if (b.is_string() && !b.get<std::string>().starts_with('#'))

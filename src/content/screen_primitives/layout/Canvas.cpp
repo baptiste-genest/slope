@@ -13,10 +13,14 @@ scalar Canvas::squeeze = 1;
 bool Canvas::fov_swapped = false;
 float Canvas::real_fov = 0;
 float Canvas::swapped_fov = 0;
+bool Canvas::scene_full = true;
+vec2 Canvas::scene_center(0.5, 0.5);
+vec2 Canvas::scene_size(1, 1);
 
 void Canvas::Update() {
     // a frame whose ImGui render never ran left the wide fov in place
     restoreFov();
+    scene_full = true;
 
     window = ImGui::GetIO().DisplaySize;
     if (window.x < 1 || window.y < 1)
@@ -58,7 +62,8 @@ void Canvas::DrawBars() {
 
 void Canvas::BeginRenderFov() {
     restoreFov();
-    if (squeeze >= 1)
+    // a moved scene has the shape of its rectangle, so nothing has to be widened
+    if (squeeze >= 1 || !scene_full)
         return;
     real_fov = polyscope::view::fov;
     swapped_fov = float(glm::degrees(2 * std::atan(std::tan(glm::radians(real_fov) * 0.5) / squeeze)));
@@ -77,8 +82,35 @@ void Canvas::restoreFov() {
     fov_swapped = false;
 }
 
+void Canvas::SetScene(const vec2& center, const vec2& size) {
+    scene_center = center;
+    scene_size = size;
+    scene_full = (center - vec2(0.5, 0.5)).norm() < 1e-6 && (size - vec2(1, 1)).norm() < 1e-6;
+}
+
+std::array<float, 4> Canvas::inWindow(const vec2& center, const vec2& size) {
+    const ImVec2 lo = toScreen(center - 0.5 * size), hi = toScreen(center + 0.5 * size);
+    return {lo.x / window.x, lo.y / window.y, (hi.x - lo.x) / window.x, (hi.y - lo.y) / window.y};
+}
+
+std::array<float, 4> Canvas::sceneInWindow() {
+    // the whole window and not only the canvas, see BeginRenderFov
+    return scene_full ? std::array<float, 4>{0, 0, 1, 1} : inWindow(scene_center, scene_size);
+}
+
+glm::mat4 Canvas::widen(glm::mat4 P, const std::array<float, 4>& r) {
+    const float x = 2 * r[0] + r[2] - 1, y = 1 - 2 * r[1] - r[3];
+    for (int c = 0; c < 4; c++) {
+        P[c][0] = r[2] * P[c][0] + x * P[c][3];
+        P[c][1] = r[3] * P[c][1] + y * P[c][3];
+    }
+    return P;
+}
+
 glm::mat4 Canvas::renderedProjection() {
     glm::mat4 P = polyscope::view::getCameraPerspectiveMatrix();
+    if (!scene_full)
+        return widen(P, sceneInWindow());
     if (fov_swapped || squeeze >= 1)
         return P;
     // what the wide fov gives, rows x and y scaled

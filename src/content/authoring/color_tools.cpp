@@ -18,3 +18,22 @@ Color::Color(std::string l, ColorType def) : label(l) {
 }
 
 } // namespace slope
+
+// inverse of polyscope's tonemapping, so its clear colour lands on the slide colour
+std::array<float, 4> slope::inverseTonemap(std::array<float, 4> c) {
+    const auto& E = *polyscope::render::engine;
+    float rgb[3], lum = 0;
+    const float w[3] = {0.2126f, 0.7152f, 0.0722f};
+    for (int i = 0; i < 3; i++) {
+        rgb[i] = std::pow(std::clamp(c[i], 0.f, 1.f), E.gamma);
+        lum += w[i] * rgb[i];
+    }
+    if (lum <= 1e-6f)
+        return {0, 0, 0, c[3]};
+    // root of L²/wl² + (1-lum)L - lum = 0, the extended Reinhard solved for L
+    const float a = 1.f / (E.whiteLevel * E.whiteLevel), b = 1.f - lum;
+    const float L = (-b + std::sqrt(b * b + 4.f * a * lum)) / (2.f * a);
+    for (int i = 0; i < 3; i++)
+        c[i] = rgb[i] * (L / lum) / E.exposure;
+    return c;
+}

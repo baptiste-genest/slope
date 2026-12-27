@@ -54,6 +54,26 @@ void slope::HUD::drawGizmoMode(const std::string& what) const {
     dl->AddText(ImGui::GetFont(), size, Canvas::toScreen(vec2(0.02, 0.02)), col, label.c_str());
 }
 
+void slope::HUD::notify(const std::string& text) {
+    notice = text;
+    notice_start = Time::now();
+}
+
+void slope::HUD::drawNotice() const {
+    if (notice.empty())
+        return;
+    const float left = 2.f - float(TimeFrom(notice_start));
+    if (left <= 0)
+        return;
+    const float alpha = std::min(1.f, 2 * left), size = 28.f * float(Canvas::pixelScale());
+    const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, notice.c_str());
+    const ImVec2 c = Canvas::toScreen(vec2(0.5, 0.95));
+    const ImVec2 lo(c.x - 0.5f * text.x, c.y - 0.5f * text.y), pad(0.6f * size, 0.3f * size);
+    auto* dl = ImGui::GetForegroundDrawList();
+    dl->AddRectFilled(ImVec2(lo.x - pad.x, lo.y - pad.y), ImVec2(lo.x + text.x + pad.x, lo.y + text.y + pad.y), IM_COL32(30, 30, 30, int(220 * alpha)), 0.3f * size);
+    dl->AddText(ImGui::GetFont(), size, lo, IM_COL32(255, 255, 255, int(255 * alpha)), notice.c_str());
+}
+
 void slope::HUD::drawPaused() const {
     const auto S = Canvas::size();
     const ImVec2 at = Canvas::toScreen(vec2(0.98, 0.03));

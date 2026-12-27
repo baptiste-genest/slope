@@ -55,6 +55,7 @@ class DragEditor {
     void captureUndo(const std::vector<PrimitivePtr>& prims, Slide& cs);
     // Pushes the saved state on the undo stack.
     void commitUndo();
+    void pushUndo(const UndoEntry& entry);
 
     // Draws the outline of a primitive with its own rotated bounding box.
     void drawSelectionBox(const PrimitivePtr& prim, const StateInSlide& sis,
@@ -87,6 +88,9 @@ public:
     // Reverts the last move. It first drops the selection, otherwise the drag in progress
     // would immediately overwrite what was restored. Returns false when there is nothing to undo.
     bool undo(Slide& current_slide, WindowManager& wm);
+
+    // Records the place of a label before another editor changes it.
+    void addUndo(const std::string& label, const AnchorState& state);
 
     // True when something is selected.
     bool isActive() const { return selected_primitive != nullptr || !group.empty(); }
