@@ -156,6 +156,12 @@ slides:
 )");
     CHECK(s[0].cameras.at(left)->isFollowing() && s[0].cameras.at(left)->isFraming());
     CHECK(!s[1].cameras.at(left)->isFollowing());
+    const std::string tri = "      - mesh: tri.obj\n        in: left\n";
+    CHECK(!refused(tri + "      - latex: x\n        follow: {object: tri, vertex: 0, in: left}\n", {}));
+    CHECK(!refused(tri + "      - arrow:\n          from: [0.1, 0.1]\n          to: {follow: [0, 1, 0], in: left}\n", {}));
+    CHECK(refused(tri + "      - latex: x\n        follow: {object: tri, vertex: 0, in: other}\n", {"other", "in: other"}));
+    CHECK(refused(tri + "      - latex: x\n        follow: left.tip\n", {"left.tip", "\"tip\""}));
+    CHECK(refused(tri + "      - arrow:\n          from: [0.1, 0.1]\n          to: {follow: tip, in: left}\n", {"arrow", "ear.tip"}));
     CHECK(refused("      - viewport: left\n        follow: tip\n", {"left", "- camera: left", "in: left"}));
     CHECK(refused("      - mesh: tri.obj\n        in: left\n      - camera: left\n        in: left\n        follow: tri\n", {"tri", "{object: tri, vertex: 0}"}));
     CHECK(refused("      - camera: front\n        follow: nothing\n", {"nothing", "no snippet variable"}));
@@ -287,6 +293,10 @@ int main() {
                 show << right->at(R, half) << In(right, small) << In(right, close);
         }
     }
+    // 13 and 14, a green mark on the blue ball, seen by a viewport whose camera frames the objects, then by the moved scene
+    auto mark = Shader::Add("void main() { fragColor = vec4(0., 1., 0., 1.); }", 30, 30);
+    show << newFrame << mark->at([&] { return inset->toSlide(vec(5, 0, 0)).value_or(vec2(0, 0)); }) << inset->at(L, half) << In(inset, red) << In(inset, blue);
+    show << newFrame << mark->at([&] { return scene->toSlide(vec(0, 0, 0)).value_or(vec2(0, 0)); }) << scene->at(R, half) << camera << blue << red;
     show.run();
 
     const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6), followed(7), followed_aside(8);
@@ -320,6 +330,33 @@ int main() {
                 shadow += c.r < 235 && std::abs(c.r - c.b) < 3;
             }
         CHECK(shadow > 5);
+    }
+    for (const int slide : {13, 14}) {
+        const Render marked(slide);
+        vec2 sum(0, 0);
+        int count = 0;
+        for (double x = 0.01; x < 0.99; x += 0.004)
+            for (double y = 0.01; y < 0.99; y += 0.007) {
+                const auto c = marked.at(x, y);
+                if (c.g > 1.5f * c.r && c.g > 1.5f * c.b)
+                    sum += vec2(x, y), count++;
+            }
+        CHECK(count > 0);
+        if (!count)
+            continue;
+        // the mark is at the center of the ball, so the ball is visible at the same distance on each side
+        const vec2 at = sum / count;
+        double reach[4] = {0, 0, 0, 0};
+        const vec2 side[4] = {vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1)};
+        for (int k = 0; k < 4; k++)
+            for (double d = 0.02; d < 0.2; d += 0.002) {
+                const vec2 q = at + d * vec2(side[k](0), side[k](1) * 16 / 9);
+                const auto c = marked.at(q(0), q(1));
+                if (slide == 13 ? isBlue(c) : isRed(c))
+                    reach[k] = d;
+            }
+        CHECK(reach[0] > 0.02 && reach[2] > 0.02);
+        CHECK(std::abs(reach[0] - reach[1]) < 0.012 && std::abs(reach[2] - reach[3]) < 0.012);
     }
     CHECK(isBlue(followed.at(0.5, 0.5)));
     CHECK(isBlue(followed_aside.at(0.75, 0.5)));

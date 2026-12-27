@@ -256,6 +256,37 @@ void Viewport::Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in)
         objects().emplace_back(s, in);
 }
 
+ViewportPtr Viewport::Showing(polyscope::Structure* s) {
+    std::vector<ViewportPtr> in;
+    const auto drawn = std::find_if(objects().begin(), objects().end(), [s](const auto& o) { return o.first == s; });
+    if (drawn != objects().end())
+        in = drawn->second;
+    else if (used())
+        // not drawn yet in this frame, so this reads the last one
+        for (const auto& v : all())
+            if (v->slot >= 0 && s->getViewportVisibility(v->slot))
+                in.push_back(v);
+    if (in.empty() || std::find(in.begin(), in.end(), Main()) != in.end())
+        return Main();
+    return in.size() == 1 ? in[0] : nullptr;
+}
+
+std::optional<vec2> Viewport::toSlide(const vec& p) {
+    if (isMain())
+        return WorldToScreen(p);
+    if (slot < 0)
+        return std::nullopt;
+    Scope in(*this);
+    // the followed point can be an object that just moved
+    CameraView::followPoint(&shared_view);
+    glm::mat4 P = polyscope::view::getCameraPerspectiveMatrix();
+    // polyscope gets the new rectangle at the end of the frame
+    const vec2 pixels(size(0) * Canvas::size().x, size(1) * Canvas::size().y);
+    P[0][0] = P[1][1] * float(pixels(1) / pixels(0));
+    const glm::vec4 q = P * polyscope::view::viewMat * glm::vec4(p(0), p(1), p(2), 1);
+    return vec2(center(0) + 0.5 * size(0) * q.x / q.w, center(1) - 0.5 * size(1) * q.y / q.w);
+}
+
 void Viewport::showObjects() {
     const int count = polyscope::view::getNumViewports();
     for (auto& [s, in] : objects())

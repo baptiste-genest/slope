@@ -492,6 +492,15 @@ std::function<vec2()> DeckLoader::resolveFollow(const std::string& spec) {
     if (reg != placer_registry.end())
         return reg->second;
 
+    // "<viewport>.<name>" is a 3D point seen by this viewport
+    if (auto dot = spec.rfind('.'); dot != std::string::npos) {
+        const std::string prefix = spec.substr(0, dot);
+        if (viewports.find(prefix) || (prefix == "main" && !named.count(prefix))) {
+            findNamed(prefix); // refuses the name of both an item and a viewport
+            return inViewport(resolvePoint(spec.substr(dot + 1), spec), resolveViewport(prefix), spec);
+        }
+    }
+
     // "<item>.<name>" only when the prefix really names an item, so a
     // parameter with a dot in its name is still read whole
     std::string id, var = spec;
@@ -537,10 +546,14 @@ std::function<vec2()> DeckLoader::resolveFollow(const std::string& spec) {
         return sh ? sh->tracker(p2) : p2;
     }
 
-    if (!Snippet::provides(var))
+    if (!Snippet::provides(var)) {
+        std::string hint;
+        if (auto dot = var.rfind('.'); dot != std::string::npos && (Snippet::provides(var.substr(dot + 1)) || Params::components(var.substr(dot + 1)) > 0))
+            hint = ". No viewport or shader above this item is called \"" + var.substr(0, dot) + "\"";
         throw std::runtime_error("\"follow: " + spec + "\" : no snippet variable, parameter or "
                                                        "registered placer called \"" +
-                                 var + "\"");
+                                 var + "\"" + hint);
+    }
     auto said = std::make_shared<bool>(false);
     return [var, spec, sh, said]() -> vec2 {
         // before the first frame nothing has been evaluated, so say nothing
@@ -624,23 +637,62 @@ std::function<std::optional<vec>()> DeckLoader::resolveVertex(const json& spec) 
     };
 }
 
-std::function<vec2()> DeckLoader::resolveFollow(const json& spec) {
-    if (spec.is_string())
-        return resolveFollow(spec.get<std::string>());
-    return [point = resolveVertex(spec)]() -> vec2 {
+ViewportPtr DeckLoader::resolveViewport(const json& name) const {
+    if (!name.is_string())
+        throw std::runtime_error("\"follow:\" : \"in\" is the name of one viewport, got " + name.dump());
+    if (name == "main")
+        return nullptr;
+    if (const auto v = viewports.find(name))
+        return v;
+    throw std::runtime_error("\"follow:\" : no viewport called " + name.dump() + " above this item. An object with \"in: " + name.get<std::string>() + "\" creates it");
+}
+
+std::function<vec2()> DeckLoader::inViewport(const std::function<std::optional<vec>()>& point, const ViewportPtr& v, const std::string& spec) {
+    auto missed = std::make_shared<int>(0);
+    return [point, v, spec, missed]() -> vec2 {
         const auto p = point();
-        return p ? WorldToScreen(*p) : vec2(0.5, 0.5);
+        if (!p)
+            return vec2(0.5, 0.5);
+        const auto on_slide = v ? v->toSlide(*p) : WorldToScreen(*p);
+        // a new viewport can miss the first frame
+        if (!on_slide && ++*missed == 10)
+            spdlog::error("\"follow: {}\" : the viewport \"{}\" is not on this slide", spec, v->getName());
+        return on_slide ? *on_slide : vec2(0.5, 0.5);
     };
 }
 
-std::function<std::optional<vec>()> DeckLoader::resolvePoint(const json& spec) {
+std::function<vec2()> DeckLoader::resolveFollow(const json& spec) {
+    if (spec.is_string())
+        return resolveFollow(spec.get<std::string>());
+    json vertex = spec;
+    if (spec.is_object() && spec.contains("in")) {
+        vertex.erase("in");
+        return inViewport(resolveVertex(vertex), resolveViewport(spec["in"]), spec.dump());
+    }
+    auto said = std::make_shared<bool>(false);
+    return [this, point = resolveVertex(vertex), object = spec.value("object", std::string()), said]() -> vec2 {
+        const auto p = point();
+        if (!p)
+            return vec2(0.5, 0.5);
+        if (!Viewport::used())
+            return WorldToScreen(*p);
+        const auto v = findSceneObject(object)->shownIn();
+        if (!v && !*said) {
+            *said = true;
+            spdlog::error("\"follow: {{object: {}}}\" : \"{}\" is in several viewports, add \"in:\" with the name of one", object, object);
+        }
+        return (v ? v->toSlide(*p) : std::nullopt).value_or(vec2(0.5, 0.5));
+    };
+}
+
+std::function<std::optional<vec>()> DeckLoader::resolvePoint(const json& spec, const std::string& shown) {
     if (!spec.is_string())
         return resolveVertex(spec);
     const std::string name = spec;
-    const std::string who = "\"follow: " + name + "\" : ";
+    const std::string who = "\"follow: " + (shown.empty() ? name : shown) + "\" : ";
     if (const int n = Params::components(name); n > 0) {
         if (n != 3)
-            throw std::runtime_error(who + "a camera needs a 3D point, but the parameter \"" + name + "\" has " + std::to_string(n) + " components");
+            throw std::runtime_error(who + "it needs a 3D point, but the parameter \"" + name + "\" has " + std::to_string(n) + " components");
         return [name]() -> std::optional<vec> {
             scalar p[4] = {0, 0, 0, 0};
             Params::read(name, p);
@@ -660,7 +712,7 @@ std::function<std::optional<vec>()> DeckLoader::resolvePoint(const json& spec) {
             return v.v3();
         if (!*said) {
             *said = true;
-            spdlog::error("{}a camera needs a 3D point, so the snippet must return a vec3", who);
+            spdlog::error("{}it needs a 3D point, so the snippet must return a vec3", who);
         }
         return std::nullopt;
     };
@@ -1917,15 +1969,22 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
         // an endpoint is [x,y] (a param when id'd), an item name (attached live), or a label
         auto endpoint = [&](const char* key, const char* suffix, const vec2& def) -> Arrow2D::Endpoint {
             json v = spec.contains(key) ? spec[key] : json{def(0), def(1)};
+            ViewportPtr seen_by;
             // {follow: name} reads a live 2D or 3D point, and [x,y,z] is a fixed point of the scene.
             // {follow: {object: name, vertex: i}} is a vertex of a scene item.
             if (v.is_object()) {
                 if (!v.contains("follow"))
                     throw std::runtime_error(std::string("arrow \"") + key + "\" : a map is {follow: <name>}");
                 // {follow: [x,y,z]} is the same as the bare list
-                if (v["follow"].is_array())
+                if (v["follow"].is_array()) {
+                    if (v.contains("in"))
+                        seen_by = resolveViewport(v["in"]);
                     v = v["follow"];
-                else {
+                    if (seen_by && v.size() != 3)
+                        throw std::runtime_error(std::string("arrow \"") + key + "\" : \"in\" goes with a 3D point [x, y, z], got " + v.dump());
+                } else {
+                    if (v.contains("in"))
+                        throw std::runtime_error(std::string("arrow \"") + key + "\" : write the viewport in \"follow\", as in {follow: ear.tip} or {follow: {object: bunny, vertex: 12, in: ear}}");
                     Arrow2D::Endpoint e;
                     e.follow = resolveFollow(v["follow"]);
                     return e;
@@ -1933,13 +1992,15 @@ void DeckLoader::addItem(SlideManager& show, const json& item) {
             }
             if (v.is_array() && v.size() == 3) {
                 Arrow2D::Endpoint e;
-                if (id.empty()) {
-                    const vec p = readVec3(v, "arrow endpoint");
-                    e.follow = [p] { return WorldToScreen(p); };
-                } else {
-                    auto param = Params::AddVec(id + "/" + suffix, readVec3(v, "arrow endpoint"));
-                    e.follow = [param] { return WorldToScreen(vec(param)); };
-                }
+                std::function<vec()> point;
+                if (id.empty())
+                    point = [p = readVec3(v, "arrow endpoint")] { return p; };
+                else
+                    point = [param = Params::AddVec(id + "/" + suffix, readVec3(v, "arrow endpoint"))] { return vec(param); };
+                if (seen_by)
+                    e.follow = inViewport([point] { return std::optional<vec>(point()); }, seen_by, v.dump());
+                else
+                    e.follow = [point] { return WorldToScreen(point()); };
                 return e;
             }
             if (v.is_array()) {

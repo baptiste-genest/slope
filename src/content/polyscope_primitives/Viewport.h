@@ -74,6 +74,10 @@ public:
     static void Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in);
     // The viewport on top at a position of the window, or null for the full scene.
     static ViewportPtr Under(const ImVec2& pixel);
+    // The viewport that shows a structure. It is the full scene if the structure is in it, and null if several others show it.
+    static ViewportPtr Showing(polyscope::Structure* s);
+    // Position on the slide of a point of the scene seen by this viewport, or nothing when it is not on the slide.
+    std::optional<vec2> toSlide(const vec& p);
     // The active viewport of polyscope, or null when the show has no viewports.
     static Viewport* Drawn();
     bool onScreen() const { return slot >= 0; }

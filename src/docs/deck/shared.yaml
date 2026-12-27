@@ -7,7 +7,7 @@ screen:
   right_of: name of an item | | Puts it on the right of this item. | items
   left_of: name of an item | | Puts it on the left of this item. | items
   padding: number | 0.01 | Space between the two items.
-  follow: name | | Puts it on a point that moves, from a param or a snippet. | snippets
+  follow: "name | | Puts it on a point that moves, from a param or a snippet, or on a vertex, written {object: name, vertex: 0}. For a 3D point seen in the viewport ear, write ear.name, or add in: ear next to vertex. | snippets"
   offset: "[x, y] | [0, 0] | Distance from its place. The width and the height of the slide are 1."
   on: plane | | Puts it on a plane of the 3D scene. Press T to move the plane. | transforms
   two_sided: true or false | false | On a plane, shows it from behind too.

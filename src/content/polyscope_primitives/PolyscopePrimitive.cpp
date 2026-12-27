@@ -208,6 +208,10 @@ void slope::PolyscopePrimitive::growBox(const StateInSlide& sis, glm::vec3& lo, 
     hi = glm::max(hi, b + radius);
 }
 
+slope::ViewportPtr slope::PolyscopePrimitive::shownIn() const {
+    return polyscope_ptr ? Viewport::Showing(polyscope_ptr) : Viewport::Main();
+}
+
 slope::vec slope::PolyscopePrimitive::worldVertex(size_t i) const {
     const vec p = localVertex(i);
     if (polyscope_ptr == nullptr)

@@ -3,7 +3,7 @@ arrow:
   does: Arrow on the slide. With only a name, you move its ends in the Tuner.
   keys:
     from: "[x, y], [x, y, z] or name | [0.4, 0.5] | Start of the arrow. With the name of an item, it follows the item. | items"
-    to: "[x, y], [x, y, z] or name | [0.6, 0.5] | End of the arrow. | items"
+    to: "[x, y], [x, y, z] or name | [0.6, 0.5] | End of the arrow. For a 3D point seen in a viewport, write {follow: ear.name} or {follow: [x, y, z], in: ear}. | items"
     from_offset: "[x, y] | [0, 0] | Distance between the start and its place."
     to_offset: "[x, y] | [0, 0] | Distance between the end and its place."
     bend: number | 0 | Bends the arrow. A negative number bends it to the other side.

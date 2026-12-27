@@ -530,9 +530,14 @@ private:
     // Same, and it also accepts {object: name, vertex: i}.
     std::function<vec2()> resolveFollow(const json& spec);
     // 3D point of a "follow" spec, for a camera. It returns nullopt while the position is unknown.
-    std::function<std::optional<vec>()> resolvePoint(const json& spec);
+    // `shown` is the text of the deck for the errors, when it is not the spec.
+    std::function<std::optional<vec>()> resolvePoint(const json& spec, const std::string& shown = "");
     // Same for {object: name, vertex: i}.
     std::function<std::optional<vec>()> resolveVertex(const json& spec);
+    // The viewport of an "in:" inside a "follow" spec, or null for the full scene.
+    ViewportPtr resolveViewport(const json& name) const;
+    // Position on the slide of a 3D point seen by a viewport. `spec` is the text of the deck for the errors.
+    static std::function<vec2()> inViewport(const std::function<std::optional<vec>()>& point, const ViewportPtr& v, const std::string& spec);
     // The scene primitive that a name places now, or null.
     PolyscopePrimitivePtr findSceneObject(const std::string& name) const;
     // True when the name is a registered object or group.

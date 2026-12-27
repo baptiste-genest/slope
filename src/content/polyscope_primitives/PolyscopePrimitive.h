@@ -76,6 +76,8 @@ public:
     virtual size_t vertexCount() const { return 0; }
     // Position of vertex i as drawn now, including the placement of the slide.
     vec worldVertex(size_t i) const;
+    // The viewport that shows it, see Viewport::Showing.
+    ViewportPtr shownIn() const;
 
     // Grows a box so that it contains the object, placed as in this state.
     void growBox(const StateInSlide& sis, glm::vec3& lo, glm::vec3& hi) const;
