@@ -38,6 +38,13 @@ add_test(NAME export_pipeline COMMAND test_export)
 # reported by the test when no OpenGL context can be created, see test_export.cpp
 set_tests_properties(export_pipeline PROPERTIES SKIP_RETURN_CODE 125)
 
+add_executable(test_exit_without_window test_exit_without_window.cpp)
+target_link_libraries(test_exit_without_window PRIVATE slope)
+add_test(NAME exit_without_window COMMAND test_exit_without_window)
+add_test(NAME exit_without_display COMMAND test_exit_without_window no_display)
+set_tests_properties(exit_without_window exit_without_display PROPERTIES SKIP_RETURN_CODE 125)
+set_tests_properties(exit_without_display PROPERTIES ENVIRONMENT "DISPLAY=;WAYLAND_DISPLAY=")
+
 add_executable(test_label_suggest test_label_suggest.cpp)
 target_link_libraries(test_label_suggest PRIVATE slope)
 add_test(NAME label_suggest COMMAND test_label_suggest)

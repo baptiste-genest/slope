@@ -433,6 +433,7 @@ void slope::Slideshow::init(std::string project_name, int argc, char** argv) {
         }
     } else
         openWindow();
+    freeSceneBeforeDriver();
     spdlog::info("GPU : {}", graphicsCardName());
     Shadows::Init();
     polyscope::options::buildGui = false;

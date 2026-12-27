@@ -1,4 +1,5 @@
 #include "content/config/GraphicsCard.h"
+#include "polyscope/polyscope.h"
 #include "polyscope/render/opengl/gl_engine.h"
 #include <cstdlib>
 #include <filesystem>
@@ -38,4 +39,16 @@ slope::PreferNvidia::~PreferNvidia() {}
 std::string slope::graphicsCardName() {
     const auto* name = glGetString(GL_RENDERER);
     return name ? reinterpret_cast<const char*>(name) : "unknown";
+}
+
+void slope::freeSceneBeforeDriver() {
+    // state::backend is empty when polyscope chooses by itself
+    if (polyscope::render::engineBackendName != "openGL3_egl")
+        return;
+    // exit handlers run in reverse order, so this one runs before the one of the driver
+    std::atexit([] {
+        // not when the program already closed polyscope
+        if (polyscope::isInitialized())
+            polyscope::removeEverything();
+    });
 }

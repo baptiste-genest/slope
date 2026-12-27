@@ -21,6 +21,10 @@ private:
 // The card in use, once there is a window.
 std::string graphicsCardName();
 
+// Call it right after polyscope::init. Without a window, the driver is unloaded when the program ends,
+// before polyscope deletes its objects, so they are deleted earlier.
+void freeSceneBeforeDriver();
+
 } // namespace slope
 
 #endif // GRAPHICSCARD_H
