@@ -179,12 +179,7 @@ AnchorState LabelAnchor::readFromLabel() const {
 }
 
 vec2 WorldToScreen(const vec& p) {
-    glm::vec4 pos = glm::vec4(p(0), p(1), p(2), 1);
-    glm::vec4 screenPos = Canvas::canvasProjection() * polyscope::view::viewMat * pos;
-    screenPos /= screenPos.w;
-    screenPos = (screenPos + glm::vec4(1, 1, 1, 1)) / 2.f;
-    screenPos.y = 1 - screenPos.y;
-    return vec2(screenPos.x, screenPos.y);
+    return Canvas::fromClip(Canvas::canvasProjection() * polyscope::view::viewMat * glm::vec4(p(0), p(1), p(2), 1));
 }
 
 vec ScreenToWorld(const vec2& p) {

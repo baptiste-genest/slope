@@ -137,6 +137,7 @@ slides:
     CHECK(refused("      - viewport: left\n        rot: 10\n", {"left", "rot:"}));
     CHECK(refused("      - viewport: left\n        alpha: 0.5\n", {"left", "alpha:"}));
     CHECK(refused("      - viewport: left\n        resolution: [10, 10]\n", {"left", "at: [x, y]"}));
+    CHECK(refused("      - viewport: left\n        at: [0.5, 0.5]\n        resolution: [0.45, 0.7]\n", {"left", "pixels", "[900, 700]"}));
     CHECK(refused("      - viewport: main\n        background: red\n", {"main", "- background:"}));
     CHECK(refused("      - viewport: main\n      - remove: main\n", {"main", "cannot be removed"}));
     CHECK(refused("      - mesh: tri.obj\n        in: []\n", {"in:", "empty"}));
@@ -156,6 +157,41 @@ slides:
 )");
     CHECK(s[0].cameras.at(left)->isFollowing() && s[0].cameras.at(left)->isFraming());
     CHECK(!s[1].cameras.at(left)->isFollowing());
+
+    // without a saved view, the objects are framed again in each frame, and the steps of a frame keep the camera
+    const std::string frames = R"(
+slides:
+  - frame:
+      - mesh: tri.obj
+        in: [left, right]
+      - camera: left
+        in: left
+        follow: {object: tri, vertex: 1}
+      - step
+      - latex: x
+        at: [0.5, 0.5]
+  - frame:
+      - mesh: tri.obj
+        in: [left, right]
+      - camera: left
+        in: left
+        follow: {object: tri, vertex: 1}
+      - step
+      - latex: x
+        at: [0.5, 0.5]
+)";
+    s = build(frames);
+    for (const auto& v : {left, right}) {
+        CHECK(s[0].cameras.at(v) == s[1].cameras.at(v) && s[2].cameras.at(v) == s[3].cameras.at(v));
+        CHECK(s[0].cameras.at(v) != s[2].cameras.at(v));
+    }
+    CHECK(s[2].cameras.at(left)->isFollowing());
+    // a saved view stays from one frame to the next
+    fs::copy_file(project / "front.json", project / "right.json");
+    s = build(frames);
+    CHECK(s[0].cameras.at(right) == s[3].cameras.at(right));
+    fs::remove(project / "right.json");
+
     const std::string tri = "      - mesh: tri.obj\n        in: left\n";
     CHECK(!refused(tri + "      - latex: x\n        follow: {object: tri, vertex: 0, in: left}\n", {}));
     CHECK(!refused(tri + "      - arrow:\n          from: [0.1, 0.1]\n          to: {follow: [0, 1, 0], in: left}\n", {}));
@@ -297,6 +333,14 @@ int main() {
     auto mark = Shader::Add("void main() { fragColor = vec4(0., 1., 0., 1.); }", 30, 30);
     show << newFrame << mark->at([&] { return inset->toSlide(vec(5, 0, 0)).value_or(vec2(0, 0)); }) << inset->at(L, half) << In(inset, red) << In(inset, blue);
     show << newFrame << mark->at([&] { return scene->toSlide(vec(0, 0, 0)).value_or(vec2(0, 0)); }) << scene->at(R, half) << camera << blue << red;
+    // 15 and 16, a new frame frames its own objects
+    show << newFrame << left->at(L, half) << In(left, red);
+    show << newFrame << left->at(L, half) << In(left, blue);
+    // 17, points behind the camera of the scene and of a viewport are not on the slide
+    auto other_mark = Shader::Add("void main() { fragColor = vec4(0., 1., 0., 1.); }", 30, 30);
+    show << newFrame << camera << red << inset->at(L, half) << In(inset, red)
+         << mark->at([] { return WorldToScreen(vec(0.1, -8, 8)); })
+         << other_mark->at([&] { return inset->toSlide(vec(20, 0.5, 1)).value_or(vec2(0.5, 0.5)); });
     show.run();
 
     const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6), followed(7), followed_aside(8);
@@ -358,6 +402,15 @@ int main() {
         CHECK(reach[0] > 0.02 && reach[2] > 0.02);
         CHECK(std::abs(reach[0] - reach[1]) < 0.012 && std::abs(reach[2] - reach[3]) < 0.012);
     }
+    CHECK(isRed(Render(15).at(0.25, 0.5)) && isBlue(Render(16).at(0.25, 0.5)));
+    const Render behind_camera(17);
+    int green = 0;
+    for (double x = 0.01; x < 0.99; x += 0.01)
+        for (double y = 0.01; y < 0.99; y += 0.02) {
+            const auto c = behind_camera.at(x, y);
+            green += c.g > 1.5f * c.r && c.g > 1.5f * c.b;
+        }
+    CHECK(green == 0);
     CHECK(isBlue(followed.at(0.5, 0.5)));
     CHECK(isBlue(followed_aside.at(0.75, 0.5)));
 

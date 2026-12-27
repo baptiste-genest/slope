@@ -66,6 +66,9 @@ void ViewportItems::applyOptions(SlideManager& show, const ViewportPtr& v, const
         const vec2 r = readVec2(item["resolution"], "resolution");
         if (r(0) <= 0 || r(1) <= 0)
             throw std::runtime_error("\"resolution:\" of the viewport \"" + v->getName() + "\" needs two positive numbers");
+        // a size written as a fraction of the slide would be invisible
+        if (r(0) < 10 || r(1) < 10)
+            throw std::runtime_error("\"resolution:\" of the viewport \"" + v->getName() + "\" is a size in pixels, such as [900, 700]. " + item["resolution"].dump() + " is too small");
         // a slide is 1080 high
         sis.extent = vec2(r(0) / (1080 * Canvas::aspect), r(1) / 1080);
     }

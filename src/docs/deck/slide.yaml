@@ -63,7 +63,7 @@ viewport:
     padding: number | 0.01 | Space between the viewport and the item.
     offset: "[x, y] | [0, 0] | Distance from its place."
     zoom: number | 1 | Size. It can change during a transition.
-    resolution: "[w, h] | [0.45, 0.7] | Size of a viewport placed with at: [x, y]. The width and the height of the slide are 1."
+    resolution: "[w, h] | [864, 756] | Size in pixels of a viewport placed with at: [x, y]. The slide is 1080 pixels high."
     background: color or param | | Color behind the objects. Without it, you see the slide. | colors
     color: color or param | | Color of the line around the viewport. Without it, there is no line. | colors
     thickness: pixels | 3 | Width of the line.
@@ -93,7 +93,7 @@ set:
     filled: true or false | | Fills the box. With false, the box is empty.
     in: name, or a list of names | | Shows a 3D object in these viewports. | viewports
     background: color or param | | New color behind the objects of a viewport. | colors
-    resolution: "[w, h] | | New size of a viewport placed with at: [x, y]."
+    resolution: "[w, h] | | New size in pixels of a viewport placed with at: [x, y]."
   example: |
     - step
     - set: intro

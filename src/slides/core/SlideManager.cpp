@@ -104,6 +104,7 @@ void slope::SlideManager::newFrame() {
 void slope::SlideManager::duplicateLastSlide() {
     slides.push_back(slides.back());
     slides.back().pause_duration = 0;
+    slides.back().starts_frame = false;
 }
 
 void slope::SlideManager::addSlide(const Slide& s) {

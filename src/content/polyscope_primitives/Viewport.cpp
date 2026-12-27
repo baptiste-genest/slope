@@ -283,8 +283,8 @@ std::optional<vec2> Viewport::toSlide(const vec& p) {
     // polyscope gets the new rectangle at the end of the frame
     const vec2 pixels(size(0) * Canvas::size().x, size(1) * Canvas::size().y);
     P[0][0] = P[1][1] * float(pixels(1) / pixels(0));
-    const glm::vec4 q = P * polyscope::view::viewMat * glm::vec4(p(0), p(1), p(2), 1);
-    return vec2(center(0) + 0.5 * size(0) * q.x / q.w, center(1) - 0.5 * size(1) * q.y / q.w);
+    const vec2 q = Canvas::fromClip(P * polyscope::view::viewMat * glm::vec4(p(0), p(1), p(2), 1));
+    return vec2(center + size.cwiseProduct(q - vec2(0.5, 0.5)));
 }
 
 void Viewport::showObjects() {

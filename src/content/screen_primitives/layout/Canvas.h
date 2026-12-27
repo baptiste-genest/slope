@@ -52,6 +52,9 @@ public:
     // Turns the projection of a rectangle of the window into the projection of the whole window.
     static glm::mat4 widen(glm::mat4 projection, const std::array<float, 4>& in_window);
 
+    // Position between 0 and 1 of a point given in clip space, y down. A point behind the camera is far outside.
+    static vec2 fromClip(const glm::vec4& p);
+
     // The projection polyscope rasterizes with, clip space of the whole window.
     static glm::mat4 renderedProjection();
     // The projection seen from the canvas, clip space of the canvas, and its vertical fov in degrees.

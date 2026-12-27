@@ -49,6 +49,8 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     CameraViewPtr camera = nullptr;
     // Cameras of the other viewports. Those without one get it from SlideViewports::complete.
     std::map<ViewportPtr, CameraViewPtr> cameras;
+    // False for a step, which is a copy of the slide before.
+    bool starts_frame = true;
     // Viewports placed by hand, which stay on the slide without objects.
     std::set<ViewportPtr> named_viewports;
     // When unset, the "background" parameter of the deck is used, see Slideshow.

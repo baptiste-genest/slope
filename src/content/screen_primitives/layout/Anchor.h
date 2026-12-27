@@ -191,7 +191,7 @@ public:
     AnchorState readFromLabel() const;
 };
 
-// Relative screen position of a point of the scene.
+// Relative screen position of a point of the scene. A point behind the camera is far outside the slide.
 vec2 WorldToScreen(const vec& p);
 
 // Point of the scene that is drawn at a relative screen position.

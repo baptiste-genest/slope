@@ -107,6 +107,15 @@ glm::mat4 Canvas::widen(glm::mat4 P, const std::array<float, 4>& r) {
     return P;
 }
 
+vec2 Canvas::fromClip(const glm::vec4& p) {
+    vec2 ndc(p.x, p.y);
+    if (p.w > 1e-6f)
+        ndc /= p.w;
+    else // dividing by w would put it in front of the camera, on the opposite side
+        ndc = ndc.norm() > 1e-6 ? vec2(100 * ndc.normalized()) : vec2(0, -100);
+    return vec2(0.5 + 0.5 * ndc(0), 0.5 - 0.5 * ndc(1));
+}
+
 glm::mat4 Canvas::renderedProjection() {
     glm::mat4 P = polyscope::view::getCameraPerspectiveMatrix();
     if (!scene_full)

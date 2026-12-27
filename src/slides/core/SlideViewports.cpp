@@ -2,6 +2,9 @@
 #include "content/polyscope_primitives/PolyscopePrimitive.h"
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <filesystem>
+#include <map>
+#include <set>
 
 namespace slope {
 
@@ -81,6 +84,12 @@ static CameraView::Framing framing(const Slide& slide, const ViewportPtr& v, boo
     };
 }
 
+// True when the camera only frames objects, without a saved view and without a point to follow.
+static bool onlyFrames(const CameraView& view) {
+    std::error_code ec;
+    return view.isFraming() && !view.isFollowing() && !std::filesystem::exists(view.getFile(), ec);
+}
+
 void SlideViewports::complete(std::vector<Slide>& slides) {
     if (!Viewport::used())
         return;
@@ -92,14 +101,24 @@ void SlideViewports::complete(std::vector<Slide>& slides) {
                 s.add(main, main->place().second);
 
     std::set<ViewportPtr> warned;
+    // cameras of the deck without a saved view, and their copy for the current frame
     std::set<CameraViewPtr> framed;
+    std::map<CameraViewPtr, CameraViewPtr> copies;
     for (size_t i = 0; i < slides.size(); i++) {
         Slide& s = slides[i];
+        if (s.starts_frame)
+            copies.clear();
         for (auto it = s.cameras.begin(); it != s.cameras.end();) {
             if (s.contains(it->first)) {
-                // a camera of the deck without a saved view
-                if (it->second->isFraming() && framed.insert(it->second).second)
-                    it->second->setFraming(framing(s, it->first, it->second->isFollowing()));
+                if (it->second->isFraming()) {
+                    auto& view = copies[it->second];
+                    if (!view) {
+                        // another frame has other objects, so it needs another camera
+                        view = framed.insert(it->second).second ? it->second : std::make_shared<CameraView>(*it->second);
+                        view->setFraming(framing(s, it->first, view->isFollowing()));
+                    }
+                    it->second = view;
+                }
                 ++it;
                 continue;
             }
@@ -111,8 +130,9 @@ void SlideViewports::complete(std::vector<Slide>& slides) {
             auto v = std::dynamic_pointer_cast<Viewport>(p);
             if (!v || v->isMain() || s.cameras.count(v))
                 continue;
-            // a viewport keeps its camera while it stays
-            s.cameras[v] = i > 0 && slides[i - 1].contains(v) ? slides[i - 1].cameras.at(v) : CameraView::Frame(v->getName(), framing(s, v, false));
+            // a viewport keeps its camera while it stays, but a new frame frames its own objects
+            const auto before = i > 0 && slides[i - 1].contains(v) ? slides[i - 1].cameras.at(v) : nullptr;
+            s.cameras[v] = before && !(s.starts_frame && onlyFrames(*before)) ? before : CameraView::Frame(v->getName(), framing(s, v, false));
         }
     }
 }
