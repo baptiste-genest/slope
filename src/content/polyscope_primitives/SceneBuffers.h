@@ -12,6 +12,7 @@ struct SceneBuffers : polyscope::render::Engine {
     static const std::shared_ptr<polyscope::render::TextureBuffer>& depth() { return get(&SceneBuffers::sceneDepth); }
     // Depth of the last transparent layer.
     static const std::shared_ptr<polyscope::render::TextureBuffer>& minDepth() { return get(&SceneBuffers::sceneDepthMin); }
+    static polyscope::render::FrameBuffer* minDepthFrame() { return get(&SceneBuffers::sceneDepthMinFrame).get(); }
 
 private:
     template <class T>

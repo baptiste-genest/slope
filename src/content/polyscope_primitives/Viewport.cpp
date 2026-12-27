@@ -276,6 +276,14 @@ ViewportPtr Viewport::Under(const ImVec2& pixel) {
     return top;
 }
 
+Viewport* Viewport::Drawn() {
+    const int active = polyscope::view::getActiveViewportIndex();
+    for (const auto& v : all())
+        if (v->slot == active)
+            return v.get();
+    return nullptr;
+}
+
 void Viewport::setCamera(const CameraViewPtr& view, bool fly, bool keep_turned) {
     if (!view)
         return;

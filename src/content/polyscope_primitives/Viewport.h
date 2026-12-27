@@ -74,6 +74,9 @@ public:
     static void Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in);
     // The viewport on top at a position of the window, or null for the full scene.
     static ViewportPtr Under(const ImVec2& pixel);
+    // The active viewport of polyscope, or null when the show has no viewports.
+    static Viewport* Drawn();
+    bool onScreen() const { return slot >= 0; }
     // Same as in CameraView, for the camera of every viewport.
     static void replayFlights(float seconds);
     static void endReplays();

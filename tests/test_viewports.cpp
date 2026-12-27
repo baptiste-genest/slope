@@ -275,6 +275,18 @@ int main() {
     on_blue->setFollow("blue", [] { return std::optional<vec>(vec(5, 0, 0)); });
     show << newFrame << on_blue << blue;
     show << newFrame << camera << red << right->at(R, half) << In(right, blue) << In(right, on_blue);
+    // 9 to 12, the shadows in the left viewport are the same with and without an object in the right one
+    // the ball behind is seen through the transparent one, which needs a second pass
+    auto behind = Point::Add(vec(-0.3, 0.6, -0.4), 0.35), small = Point::Add(vec(0.3, 0, 0.6), 0.2);
+    auto close = CameraView::Add(vec(0, -2, 1.6), vec(0, 0, 0), vec(0, 0, 1));
+    const Sun front{.from = vec(0.5, -1, 1), .floor = Sun::Floor{.height = -0.3}};
+    for (const scalar alpha : {1., 0.6}) {
+        for (const bool other : {false, true}) {
+            show << newFrame << front << left->at(L, half) << In(left, ball->at(alpha)) << In(left, behind) << In(left, close);
+            if (other)
+                show << right->at(R, half) << In(right, small) << In(right, close);
+        }
+    }
     show.run();
 
     const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6), followed(7), followed_aside(8);
@@ -298,6 +310,17 @@ int main() {
         }
     CHECK(dark > 3);
     CHECK(isBlue(lit_corner.at(0.75, 0.5)));
+    for (const int slide : {9, 11}) {
+        const Render alone(slide), both(slide + 1);
+        int shadow = 0;
+        for (double x = 0.03; x < 0.48; x += 0.01)
+            for (double y = 0.12; y < 0.88; y += 0.02) {
+                CHECK(near(alone.at(x, y), both.at(x, y), 3));
+                const auto c = both.at(0.5 + x, y);
+                shadow += c.r < 235 && std::abs(c.r - c.b) < 3;
+            }
+        CHECK(shadow > 5);
+    }
     CHECK(isBlue(followed.at(0.5, 0.5)));
     CHECK(isBlue(followed_aside.at(0.75, 0.5)));
 

@@ -414,6 +414,23 @@ shadow_fit::Caster casterOf(ps::Structure* s) {
     return {lo, hi, std::clamp(4 * s->getTransparency(), 0.f, 1.f), mesh != nullptr};
 }
 
+// Part of the window that the active viewport covers, as x, y, width and height between 0 and 1.
+std::array<float, 4> activeRectangle() {
+    const auto& p = ps::view::getViewportParameters(ps::view::getActiveViewportIndex());
+    const float w = float(ps::view::bufferWidth), h = float(ps::view::bufferHeight);
+    return {p.viewportPosX / w, p.viewportPosY / h, p.viewportBufferWidth / w, p.viewportBufferHeight / h};
+}
+
+// Limits the drawing to the active viewport and a margin in pixels, for a target of this size.
+void clipToViewport(int w, int h, int margin = 0) {
+    const auto r = activeRectangle();
+    if (r == std::array<float, 4>{0, 0, 1, 1})
+        return;
+    const int x0 = std::max(0, int(std::round(r[0] * w)) - margin), x1 = std::min(w, int(std::round((r[0] + r[2]) * w)) + margin);
+    const int y0 = std::max(0, int(std::round((1 - r[1] - r[3]) * h)) - margin), y1 = std::min(h, int(std::round((1 - r[1]) * h)) + margin);
+    gfx::engine->setScissor(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));
+}
+
 // Texture written by the prepare passes, at the size of the scene or half of it.
 struct Layer {
     std::shared_ptr<gfx::TextureBuffer> color;
@@ -433,9 +450,11 @@ struct Layer {
         frame->clearAlpha = 0;
         return true;
     }
+    // Clears only the active viewport, because all the viewports share the texture.
     void bind() {
-        frame->clear();
         frame->bindForRendering();
+        clipToViewport(int(color->getSizeX()), int(color->getSizeY()), 2); // margin for the blur
+        frame->clear();
         gfx::engine->setDepthMode(ps::DepthMode::Disable);
         gfx::engine->setBlendMode(ps::BlendMode::Disable);
     }
@@ -480,28 +499,11 @@ glm::mat4 viewProjection() {
     return ps::view::getCameraPerspectiveMatrix() * ps::view::getCameraViewMatrix();
 }
 
-// Part of the window that the active viewport covers, as x, y, width and height between 0 and 1.
-std::array<float, 4> activeRectangle() {
-    const auto& p = ps::view::getViewportParameters(ps::view::getActiveViewportIndex());
-    const float w = float(ps::view::bufferWidth), h = float(ps::view::bufferHeight);
-    return {p.viewportPosX / w, p.viewportPosY / h, p.viewportBufferWidth / w, p.viewportBufferHeight / h};
-}
-
 // The passes read the textures of the whole window, so they use its projection.
 glm::mat4 windowProjection() {
     const auto r = activeRectangle();
     const glm::mat4 P = ps::view::getCameraPerspectiveMatrix();
     return r == std::array<float, 4>{0, 0, 1, 1} ? P : Canvas::widen(P, r);
-}
-
-// Keeps the drawing in the active viewport, for a target of this size.
-void clipToViewport(int w, int h) {
-    const auto r = activeRectangle();
-    if (r == std::array<float, 4>{0, 0, 1, 1})
-        return;
-    const int x0 = std::max(0, int(std::round(r[0] * w))), x1 = std::min(w, int(std::round((r[0] + r[2]) * w)));
-    const int y0 = std::max(0, int(std::round((1 - r[1] - r[3]) * h))), y1 = std::min(h, int(std::round((1 - r[1]) * h)));
-    gfx::engine->setScissor(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));
 }
 
 // Values used by the automatic settings. They are computed once per slide, so animations do not change them.
@@ -537,6 +539,18 @@ private:
     bool first = true, arrived = false;
 };
 
+// Lighting of one viewport.
+struct Lighting {
+    std::unique_ptr<LightMap> opaque, faded;
+    std::vector<shadow_fit::Region> regions;
+    glm::mat4 light_view_proj[2];
+    float scene_radius = 0, object_size = 0;
+    SceneMeasure measure;
+    // settings of this frame, including the automatic ones
+    float softness = 0, floor_height = 0, floor_darkness = 0;
+    bool has_casters = false, has_faded = false;
+};
+
 // Structure without geometry. Polyscope calls its drawDelayed after the scene is drawn.
 class ShadowPass : public ps::Structure {
 public:
@@ -547,19 +561,33 @@ public:
 
     ShadowPass() : Structure("shadows", type) {}
 
+    // Deletes the maps of the viewports that are not on screen.
+    void forgetHidden() {
+        std::erase_if(lights, [](const auto& l) { return l.first && !l.first->onScreen(); });
+    }
+
     void drawDelayed() override {
         if (values.darkness <= 0)
             return;
+        Viewport* drawn = Viewport::Drawn();
+        light = &lights[drawn];
+        // CameraView::destination needs the camera of this viewport
+        std::optional<Viewport::Scope> scope;
+        if (drawn)
+            scope.emplace(*drawn);
         // polyscope clips to the viewport, which would also cut the maps. This saves the clipping and removes it
         gfx::engine->pushBindFramebufferForRendering(*SceneBuffers::frame());
         // the maps are drawn for the first transparent layer and reused for the others
-        if (!ps::internal::renderPassIsRedraw)
-        {
-            has_casters = drawMaps();
-            if (has_casters && floor_darkness > 0)
-                prepareFloor();
-        }
-        if (has_casters)
+        if (!ps::internal::renderPassIsRedraw) {
+            light->has_casters = drawMaps();
+            if (light->has_casters) {
+                useMaps();
+                if (light->floor_darkness > 0)
+                    prepareFloor();
+            }
+        } else if (light->has_casters)
+            useMaps();
+        if (light->has_casters)
             shade();
         gfx::engine->popBindFramebufferForRendering();
         gfx::engine->applyTransparencySettings();
@@ -577,7 +605,10 @@ protected:
     void updateObjectSpaceBounds() override {}
 
 private:
-    std::unique_ptr<LightMap> opaque, faded;
+    // lighting of each viewport on screen, with a null key when the show has no viewports
+    std::map<const Viewport*, Lighting> lights;
+    // lighting of the active viewport
+    Lighting* light = nullptr;
     // two programs, because a program cannot read the texture it writes
     std::shared_ptr<gfx::ShaderProgram> program, prepare_program;
     // Shadow of the whole floor at half resolution. The final pass removes the hidden parts.
@@ -589,13 +620,6 @@ private:
     std::shared_ptr<gfx::TextureBuffer> normal;
     // attached once to the scene buffer of polyscope
     static inline std::weak_ptr<gfx::TextureBuffer> shared_normal;
-    std::vector<shadow_fit::Region> regions;
-    glm::mat4 light_view_proj[2];
-    float scene_radius = 0, object_size = 0;
-    SceneMeasure measure;
-    // settings of this frame, including the automatic ones
-    float softness = 0, floor_height = 0, floor_darkness = 0;
-    bool has_casters = false, has_faded = false;
 
     glm::vec3 toLight() const {
         return glm::normalize(glm::vec3(values.from.x(), values.from.y(), values.from.z()));
@@ -628,25 +652,34 @@ private:
 
     // Sharp shadows need a large map. Soft shadows use a small one, which is faster.
     void fitMaps() {
-        const int columns = std::max(int(regions.size()), opaque ? opaque->columns : 1);
-        const int largest = regions.size() > 1 ? 2048 : 4096;
+        const int columns = std::max(int(light->regions.size()), light->opaque ? light->opaque->columns : 1);
+        const Viewport* drawn = Viewport::Drawn();
+        // limits the memory, because each viewport has its own maps
+        const int largest = light->regions.size() > 1 || (drawn && !drawn->isMain()) ? 2048 : 4096;
         int size = 1024;
-        while (size < largest && softness * size < 16 * regions[0].radius)
+        while (size < largest && light->softness * size < 16 * light->regions[0].radius)
             size *= 2;
-        if (opaque && opaque->size == size && opaque->columns == columns)
-            return;
-        opaque = std::make_unique<LightMap>(size, columns);
-        faded = std::make_unique<LightMap>(size, columns);
+        if (!light->opaque || light->opaque->size != size || light->opaque->columns != columns) {
+            light->opaque = std::make_unique<LightMap>(size, columns);
+            light->faded.reset();
+        }
+        if (light->has_faded && !light->faded)
+            light->faded = std::make_unique<LightMap>(size, columns);
+    }
+
+    // The faded textures must be set even when the shader does not read them.
+    void useMaps() {
+        const LightMap& faded = light->faded ? *light->faded : *light->opaque;
         for (auto& p : {program, prepare_program}) {
-            p->setTextureFromBuffer("t_opaqueDepth", opaque->depth.get());
-            p->setTextureFromBuffer("t_opaqueColor", opaque->color.get());
-            p->setTextureFromBuffer("t_fadedDepth", faded->depth.get());
-            p->setTextureFromBuffer("t_fadedColor", faded->color.get());
+            p->setTextureFromBuffer("t_opaqueDepth", light->opaque->depth.get());
+            p->setTextureFromBuffer("t_opaqueColor", light->opaque->color.get());
+            p->setTextureFromBuffer("t_fadedDepth", faded.depth.get());
+            p->setTextureFromBuffer("t_fadedColor", faded.color.get());
         }
     }
-    float texel(int i) const { return 2 * regions[i].radius / opaque->size; }
+    float texel(int i) const { return 2 * light->regions[i].radius / light->opaque->size; }
     // At least the size of a map pixel, to avoid aliasing.
-    float softnessIn(int i) const { return std::max(softness, 3 * texel(i)); }
+    float softnessIn(int i) const { return std::max(light->softness, 3 * texel(i)); }
 
     // Created again when the window is resized, because a resize would clear the shared scene texture.
     void bindTarget() {
@@ -676,40 +709,45 @@ private:
         if (casters.empty())
             return false;
         const shadow_fit::Caster whole = shadow_fit::around(casters);
-        scene_radius = 1.1f * whole.radius();
-        if (scene_radius <= 0)
+        light->scene_radius = 1.1f * whole.radius();
+        if (light->scene_radius <= 0)
             return false;
         if (!program)
             prepare();
 
-        object_size = shadow_fit::size(casters);
-        const auto& [unit, under] = measure.at(visit, transition, [&]() -> SceneMeasure::Result {
+        light->object_size = shadow_fit::size(casters);
+        const auto& [unit, under] = light->measure.at(visit, transition, [&]() -> SceneMeasure::Result {
             const float seen = shadow_fit::regions(casters, toLight(), CameraView::destination(), up(), std::nullopt, 0)[0].radius;
-            return {0.02f * std::min(object_size, seen), shadow_fit::floorUnder(casters, up())};
+            return {0.02f * std::min(light->object_size, seen), shadow_fit::floorUnder(casters, up())};
         });
-        softness = float(values.softness) * unit;
-        floor_height = glm::mix(float(values.floor), under.height, float(values.auto_floor));
-        floor_darkness = float(values.floor_darkness) * glm::mix(1.f, under.share, float(values.auto_floor));
+        light->softness = float(values.softness) * unit;
+        light->floor_height = glm::mix(float(values.floor), under.height, float(values.auto_floor));
+        light->floor_darkness = float(values.floor_darkness) * glm::mix(1.f, under.share, float(values.auto_floor));
 
-        const std::optional<float> floor_seen = floor_darkness > 0 ? std::optional(floor_height) : std::nullopt;
-        regions = shadow_fit::regions(casters, toLight(), viewProjection(), up(), floor_seen, 2 * softness, regions);
+        const std::optional<float> floor_seen = light->floor_darkness > 0 ? std::optional(light->floor_height) : std::nullopt;
+        light->regions = shadow_fit::regions(casters, toLight(), viewProjection(), up(), floor_seen, 2 * light->softness, light->regions);
+        light->has_faded = std::any_of(structures.begin(), structures.end(), [](auto* s) { return s->getTransparency() * castOpacityOf(s) < 1; });
         fitMaps();
-        has_faded = std::any_of(structures.begin(), structures.end(), [](auto* s) { return s->getTransparency() * castOpacityOf(s) < 1; });
-        for (auto* map : {opaque.get(), faded.get()}) {
-            if (map == faded.get() && !has_faded)
+        // the structures read this depth in the maps too, and polyscope only clears it inside the viewports
+        if (ps::options::transparencyMode == ps::TransparencyMode::Pretty) {
+            gfx::engine->setDepthMode(ps::DepthMode::Less);
+            SceneBuffers::minDepthFrame()->clear();
+        }
+        for (auto* map : {light->opaque.get(), light->faded.get()}) {
+            if (map == light->faded.get() && !light->has_faded)
                 break;
             map->bindColumn(0);
             map->frame->clear();
-            for (int i = 0; i < int(regions.size()); i++) {
-                const LightView from_light(toLight(), regions[i], whole.center(), scene_radius, map->size);
-                light_view_proj[i] = viewProjection();
+            for (int i = 0; i < int(light->regions.size()); i++) {
+                const LightView from_light(toLight(), light->regions[i], whole.center(), light->scene_radius, map->size);
+                light->light_view_proj[i] = viewProjection();
                 map->bindColumn(i);
                 gfx::engine->setDepthMode(ps::DepthMode::Less);
                 gfx::engine->setBlendMode(ps::BlendMode::Disable); // the alpha channel contains the opacity
                 for (size_t k = 0; k < structures.size(); k++) {
                     const float opacity = castOpacityOf(structures[k]);
                     const bool see_through = structures[k]->getTransparency() * opacity < 1;
-                    if (opacity <= 0 || see_through != (map == faded.get()) || !inSight(casters[k], regions[i]))
+                    if (opacity <= 0 || see_through != (map == light->faded.get()) || !inSight(casters[k], light->regions[i]))
                         continue;
                     if (opacity < 1) {
                         // multiply the opacity here, because polyscope only writes it in transparent scenes
@@ -740,25 +778,25 @@ private:
         p.setUniform("u_invProj", glm::value_ptr(inv_proj));
         p.setUniform("u_viewProj", glm::value_ptr(VP));
         p.setUniform("u_invViewProj", glm::value_ptr(inv));
-        const int wide = int(regions.size()) - 1;
-        p.setUniform("u_lightViewProj", glm::value_ptr(light_view_proj[0]));
-        p.setUniform("u_lightViewProjWide", glm::value_ptr(light_view_proj[wide]));
+        const int wide = int(light->regions.size()) - 1;
+        p.setUniform("u_lightViewProj", glm::value_ptr(light->light_view_proj[0]));
+        p.setUniform("u_lightViewProjWide", glm::value_ptr(light->light_view_proj[wide]));
         p.setUniform("u_toLight", toLight());
         p.setUniform("u_toLightInView", glm::mat3(ps::view::getCameraViewMatrix()) * toLight());
         p.setUniform("u_up", up());
         const glm::vec2 soft(softnessIn(0), softnessIn(wide));
         p.setUniform("u_softness", soft);
         p.setUniform("u_bias", glm::vec2(2 * texel(0), 2 * texel(wide)));
-        p.setUniform("u_reach", soft / glm::vec2(regions[0].radius, regions[wide].radius));
+        p.setUniform("u_reach", soft / glm::vec2(light->regions[0].radius, light->regions[wide].radius));
         // the depth is almost linear because the light is far
-        p.setUniform("u_depth", glm::vec2(regions[0].front + regions[0].back, regions[wide].front + regions[wide].back));
+        p.setUniform("u_depth", glm::vec2(light->regions[0].front + light->regions[0].back, light->regions[wide].front + light->regions[wide].back));
         // smaller contact for sharp shadows, so that small objects have a shadow
-        const float round = std::min(scene_radius, 3 * object_size);
+        const float round = std::min(light->scene_radius, 3 * light->object_size);
         p.setUniform("u_contact", glm::vec2(std::min(0.008f * round, 2 * soft.x), 0.1f * round + 2 * soft.x));
-        p.setUniform("u_regions", int(regions.size()));
-        p.setUniform("u_columns", opaque->columns);
-        p.setUniform("u_hasFaded", int(has_faded));
-        p.setUniform("u_floor", floor_height);
+        p.setUniform("u_regions", int(light->regions.size()));
+        p.setUniform("u_columns", light->opaque->columns);
+        p.setUniform("u_hasFaded", int(light->has_faded));
+        p.setUniform("u_floor", light->floor_height);
         p.setUniform("u_peeled", int(ps::internal::renderPassIsRedraw));
     }
 
@@ -800,9 +838,9 @@ private:
         program->draw();
         gfx::engine->setColorMask();
 
-        if (floor_darkness > 0) {
+        if (light->floor_darkness > 0) {
             program->setUniform("u_pass", 2);
-            program->setUniform("u_darkness", floor_darkness);
+            program->setUniform("u_darkness", light->floor_darkness);
             program->draw();
         }
     }
@@ -832,13 +870,7 @@ void Shadows::Apply(const Values& v, int visit, parameter transition) {
         polyscope::registerStructure(new ShadowPass());
     auto* pass = static_cast<ShadowPass*>(polyscope::getStructure(ShadowPass::type, "shadows"));
     pass->values = v;
-    // the other viewports have no shadows yet
-    Viewport::Show(pass, {});
-    static bool said = false;
-    if (v.darkness > 0 && !said && polyscope::view::getNumViewports() > 1) {
-        said = true;
-        spdlog::warn("shadows are only drawn in the full scene, not in the other viewports");
-    }
+    pass->forgetHidden();
     pass->visit = visit;
     pass->transition = float(transition);
 }
