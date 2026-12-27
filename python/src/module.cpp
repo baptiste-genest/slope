@@ -1047,6 +1047,11 @@ NB_MODULE(_slope, m) {
     }, "q"_a);
 
     m.def("WorldToScreen", [](const V3& x) { return toArray1(WorldToScreen(toVec(x))); }, "x"_a);
+    // seen by a viewport, and None when it is not on the slide
+    m.def("WorldToScreen", [](const V3& x, const std::string& viewport) -> nb::object {
+        const auto p = Viewport::Add(viewport)->toSlide(toVec(x));
+        return p ? nb::cast(toArray1(*p)) : nb::none();
+    }, "x"_a, "viewport"_a);
     m.def("ScreenToWorld", [](const V2& x) { return toArray1(ScreenToWorld(vec2(x[0], x[1]))); }, "x"_a);
 
     nb::class_<Point, PolyscopePrimitive>(m, "Point")

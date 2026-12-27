@@ -87,6 +87,25 @@ slope.Snippet.derive("spot", lambda t: [6, 2, 1])
     assert is_blue(at(0.75, 0.5))
 
 
+def test_position_in_a_viewport(deck, tmp_path):
+    at = picture(deck, tmp_path, f'''
+deck.registerObject("b", ball([5, 2, 1], {BLUE}, 0.2))
+mark = slope.Shader.Add("void main() {{ fragColor = vec4(1., 0., 0., 1.); }}", 60, 60)
+deck.registerObject("mark", mark)
+deck.registerPlacer("on_ball", lambda: slope.WorldToScreen([5, 2, 1], "right") if slope.WorldToScreen([5, 2, 1], "right") is not None else [0, 0])
+assert slope.WorldToScreen([5, 2, 1], "nowhere") is None
+''', '''
+    - object: b
+      in: [left, right]
+    - camera: right
+      in: right
+      follow: {object: b, vertex: 0}
+    - object: mark
+      follow: on_ball
+''')
+    assert is_red(at(0.75, 0.5)) and is_blue(at(0.25, 0.5))
+
+
 def test_in_refuses_2d_items_and_empty_lists(deck):
     run = deck('''
 deck = slope.DeckLoader()
