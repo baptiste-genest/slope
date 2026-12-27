@@ -54,6 +54,7 @@ int main()
         return kSkip;
     }
     glfwMakeContextCurrent(win);
+    polyscope::view::createInitialViewport(); // done by polyscope::init, which this test does not call
 
     // the shader reads its on screen rectangle while rendering, so it wants a
     // current ImGui window even when nothing is displayed
