@@ -8,6 +8,11 @@
 slope::Slideshow show;
 
 int main(int argc, char** argv) {
+#ifndef __linux__
+    // polyscope only has EGL on Linux, and init crashes on a machine without OpenGL
+    std::cout << "SKIPPED: no EGL on this system" << std::endl;
+    return 125;
+#endif
     const bool no_display = argc > 1 && std::string(argv[1]) == "no_display";
     const auto dir = std::filesystem::temp_directory_path() / (no_display ? "slope_test_exit_no_display" : "slope_test_exit");
     std::filesystem::create_directories(dir);
