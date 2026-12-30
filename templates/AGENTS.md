@@ -98,6 +98,18 @@ vec3 color = mix(gray, viridis(value), sinceKeyframe("color"));
 - A sun that moves during a slide is a snippet that returns a direction, used as `- sun: <snippet>`.
 - Every mesh, point cloud, curve and vector casts a shadow, and a transparent object casts a lighter one. For a helper object that should not cast one, give the author the key `no_shadow`, written without a value under the object. In C++, use `NoShadow(mesh->at("label"))`.
 
+## Several 3D views on a slide
+
+- A viewport is a part of the slide with its own 3D view. The author owns it, like the rest of the deck. When a figure needs a comparison, a second point of view or a close-up, give the author the deck lines.
+- `in: left` under a 3D object shows it in the viewport `left` only, and a new name creates the viewport. `in: [main, detail]` also shows it in the full scene, which is always called `main`.
+- `- viewport: main` with `at: <label>` moves the full scene into a rectangle, to make room for another view. Without `at:`, it takes the whole slide again.
+- The author moves a viewport with Ctrl + click, resizes it with B, and saves its camera by pressing C over it. Do not choose these values for them. The `.pos` file of its label has two more numbers, the width and the height as fractions of the slide.
+- `- camera: compare` with `in: [before, after]` gives the same camera to two viewports. `follow: <point>` under a camera keeps a moving point at the center of the view.
+- A text or an arrow can follow a point seen in a viewport, with `follow: detail.tip`, where `tip` is a 3D param or a snippet. For a vertex, use `follow: {object: bunny, vertex: 12, in: detail}`.
+- An object has the same position, color and opacity in all its viewports. To show two versions of a mesh, register two objects.
+- The deck can write `in:` under any object that you register. In the code, you only need `In(Viewport::Add("left"), mesh->at("label"))`, or `slope.In("left", mesh)` in Python, for the parts of a group.
+- Shaders that read the 3D camera use the one of the full scene.
+
 ## Seeing the slides
 
 - `slope_cache/live.json` says which slide the author's window shows (`slide`, `number`, `title`) and lists the reload errors. When the author says "this slide", it is that one. The file exists only while the window is open, and `pid` is its process.
