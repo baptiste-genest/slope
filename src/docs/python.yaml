@@ -6,6 +6,7 @@ Objects:
   obj.at("label"): Places the object with a label. Press T to move it in the scene.
   deck.registerObject("name", obj): Gives the object to the deck, which shows it with "object".
   slope.In("left", obj): Puts a part of a group in a viewport. For a whole object, write "in" in the deck.
+  slope.WorldToScreen(point, "left"): Position on the slide of a 3D point seen in a viewport, or None when the viewport is not on the slide. Without a name, it uses the full scene.
   slope.Params.Add("name", default, min, max): A value that you edit in the Tuner. Read it with float().
   slope.cached("name", function, args): Keeps the result of a slow function between two launches.
 
