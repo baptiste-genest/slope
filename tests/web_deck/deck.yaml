@@ -87,6 +87,28 @@ slides:
         alpha: 0.5
 
   - frame:
+      - title: Viewports
+        at: TOP
+      - mesh: shape.obj
+        id: turned
+        smooth: false
+        color: "#2f7fd1"
+        in: [main, close]
+      - object: cloud
+        alpha: 0.5
+        in: close
+      - viewport: main
+        at: [0.25, 0.55]
+        resolution: [900, 700]
+      - viewport: close
+        at: [0.75, 0.55]
+        resolution: [900, 700]
+        background: "#ddeeff"
+        color: "#444444"
+      - formula: \bullet
+        follow: {object: turned, vertex: 0, in: close}
+
+  - frame:
       - title: End
         at: TOP
       - sun: none

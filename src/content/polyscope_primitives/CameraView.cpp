@@ -31,9 +31,9 @@ void slope::CameraView::read() {
     }
 }
 
-slope::CameraViewPtr slope::CameraView::Frame(const std::string& name, const Framing& look) {
+slope::CameraViewPtr slope::CameraView::Frame(const std::string& name, const Framing& look, bool flyTo) {
     auto cam = std::make_shared<CameraView>();
-    cam->flyTo = false;
+    cam->flyTo = flyTo;
     cam->file = formatCameraFilename(name);
     cam->framing = look;
     return cam;
@@ -91,6 +91,22 @@ bool slope::CameraView::sameAs(const CameraView& o) const {
     if (fromFile != o.fromFile)
         return false;
     return fromFile ? jsonContent == o.jsonContent : from == o.from && to == o.to && up == o.up;
+}
+
+void slope::CameraView::Show(const CameraViewPtr& view, bool fly, bool keep_turned) {
+    const bool stays = keep_turned && view->isTurned();
+    current->view = view;
+    if (!stays)
+        view->enable(fly);
+}
+
+bool slope::CameraView::isTurned() const {
+    if (polyscope::view::midflight || !current->view || !sameAs(*current->view))
+        return false;
+    for (int c = 0; c < 4; c++)
+        if (glm::length(polyscope::view::viewMat[c] - current->landing[c]) > 1e-4f)
+            return true;
+    return false;
 }
 
 void slope::CameraView::setFollow(const std::string& name, const std::function<std::optional<vec>()>& p) {

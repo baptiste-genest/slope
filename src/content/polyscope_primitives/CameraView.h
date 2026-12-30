@@ -23,6 +23,8 @@ struct CameraState {
         glm::mat4 start, target;
         float start_fov, target_fov, seconds;
     };
+    // View that the camera comes from, or null.
+    CameraViewPtr view;
     std::optional<vec> up;
     std::optional<Flight> replayed;
     // View at the end of the last move.
@@ -60,7 +62,7 @@ public:
     // View that frames objects. `look` gives the position and the target each time the view is enabled.
     // The file views/<name>.json replaces it once it exists.
     using Framing = std::function<void(glm::vec3& from, glm::vec3& to)>;
-    static CameraViewPtr Frame(const std::string& name, const Framing& look);
+    static CameraViewPtr Frame(const std::string& name, const Framing& look, bool flyTo = false);
     // Position from which a box fits in a view of this vertical fov, in degrees, and aspect ratio.
     // The direction is the one of the view at the start of a show.
     static void fit(const glm::vec3& lo, const glm::vec3& hi, float fov, float aspect, glm::vec3& from, glm::vec3& to);
@@ -82,6 +84,11 @@ public:
     // True when both give the same camera. The other one was enabled before.
     bool sameAs(const CameraView& other) const;
 
+    // Moves the current camera to a view. With keep_turned, it does not move if isTurned() is true for this view.
+    static void Show(const CameraViewPtr& view, bool fly, bool keep_turned = false);
+    // True when the current camera comes from the same view and was then turned by hand.
+    bool isTurned() const;
+
     // Moves the camera to the view. With allow_fly false, it jumps there at once, as needed
     // when going through the slide menu or skipping a frame.
     void enable(bool allow_fly = true) {
@@ -95,11 +102,9 @@ public:
         const glm::mat4 start = polyscope::view::getCameraViewMatrix();
         const float start_fov = polyscope::view::fov;
         if (fromFile) {
-            // Polyscope 2.6.1 never restores "fov" because its key check is inverted.
-            // So the saved fov is set first, and both the jump and the flight use it.
+            polyscope::view::setCameraFromJson(jsonContent, false);
             if (saved_fov > 0)
                 polyscope::view::fov = saved_fov;
-            polyscope::view::setCameraFromJson(jsonContent, false);
         } else {
             if (framing) {
                 polyscope::view::fov = saved_fov;

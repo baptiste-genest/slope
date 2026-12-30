@@ -70,7 +70,7 @@ struct Slide : public std::map<PrimitivePtr, StateInSlide> {
     std::string getTitle() const;
 
     // Moves the cameras to the views of the slide, smoothly when fly is true. The full scene stays when the slide has no camera.
-    // With keep_turned, the viewports whose camera was turned by hand keep it.
+    // With keep_turned, a camera that was turned by hand does not move.
     void setCam(bool fly = true, bool keep_turned = false) const;
     // Same, when coming from the previous slide. The cameras that both slides use do not move.
     void setCamAfter(const Slide& previous) const;

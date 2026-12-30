@@ -106,6 +106,19 @@ assert slope.WorldToScreen([5, 2, 1], "nowhere") is None
     assert is_red(at(0.75, 0.5)) and is_blue(at(0.25, 0.5))
 
 
+def test_unknown_viewport_is_an_error(deck):
+    run = deck('''
+deck = slope.DeckLoader()
+deck.init("viewports", "deck.yaml")
+deck.registerObject("b", slope.Point.Add([0, 0, 0]))
+deck.registerObject("mark", slope.Shader.Add("void main() { fragColor = vec4(1.); }", 8, 8))
+deck.registerPlacer("wrong", lambda: slope.WorldToScreen([0, 0, 0], "lefft") or [0, 0])
+deck.run()
+''', "slides:\n  - frame:\n    - object: b\n      in: left\n    - object: mark\n      follow: wrong\n", args=["--shot", "0", "--resolution", "320x180"])
+    assert run.returncode == 0, run.log
+    assert run.log.count('no viewport is called "lefft"') == 1, run.log
+
+
 def test_in_refuses_2d_items_and_empty_lists(deck):
     run = deck('''
 deck = slope.DeckLoader()

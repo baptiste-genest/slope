@@ -25,6 +25,8 @@ public:
     static ViewportPtr Add(const std::string& name);
     // The full scene.
     static ViewportPtr Main();
+    // The viewport of this name, or null when nothing created it.
+    static ViewportPtr Find(const std::string& name);
 
     Viewport(const std::string& name);
 
@@ -51,7 +53,7 @@ public:
     // Takes the camera of another viewport on screen that uses this view, and returns false when there is none.
     bool joinCamera(const CameraViewPtr& view);
     // View that the camera comes from.
-    const CameraViewPtr& getCamera() const { return camera; }
+    const CameraViewPtr& getCamera() const { return state().view; }
     // Names of the viewports on screen that use the view of this file, or an empty text. One is left out, the full scene when it is null.
     static std::string Using(const std::string& file, const ViewportPtr& except);
 
@@ -70,8 +72,8 @@ public:
     // Starts and ends a frame. Arrange gives the rectangles, the objects and the shared cameras to polyscope.
     static void NewFrame();
     static void Arrange();
-    // Says which viewports show a structure during this frame.
-    static void Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in);
+    // Says which viewports show a structure during this frame. Only the changes since `sent` go to polyscope.
+    static void Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in, SentVisibility& sent);
     // The viewport on top at a position of the window, or null for the full scene.
     static ViewportPtr Under(const ImVec2& pixel);
     // The viewport that shows a structure. It is the full scene if the structure is in it, and null if several others show it.
@@ -120,21 +122,28 @@ private:
     // Got its slot during this frame, so it may not be drawn yet.
     bool fresh = false;
 
-    CameraViewPtr camera;
     // The camera waits for the objects to be drawn, because a snippet has no geometry before.
     bool must_frame = false;
+    // True when the camera can fly to the objects.
+    bool may_fly = false;
+    // Not used by the full scene, see state().
     CameraView::State camera_state;
+    CameraView::State& state() { return isMain() ? CameraView::main_state : camera_state; }
+    const CameraView::State& state() const { return isMain() ? CameraView::main_state : camera_state; }
     // Last view given to the viewports that share this camera.
     glm::mat4 shared_view = glm::mat4(1);
 
     static std::vector<ViewportPtr>& all();
-    static std::vector<std::pair<polyscope::Structure*, std::vector<ViewportPtr>>>& objects();
+    struct Shown {
+        polyscope::Structure* structure;
+        std::vector<ViewportPtr> in;
+        SentVisibility* sent;
+    };
+    static std::vector<Shown>& objects();
 
     void show(const StateInSlide& sis);
     void takeSlot();
     void releaseSlot();
-    // True when the user turned the camera since the last view.
-    bool turned();
     static void sortSlots(std::vector<Viewport*> on);
     static void placeMain();
     static void showObjects();

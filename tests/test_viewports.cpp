@@ -186,6 +186,11 @@ slides:
         CHECK(s[0].cameras.at(v) != s[2].cameras.at(v));
     }
     CHECK(s[2].cameras.at(left)->isFollowing());
+    // "fly:" works without a saved view
+    s = build("slides:\n  - frame:\n      - mesh: tri.obj\n        in: left\n      - camera: left\n        in: left\n        fly: 2\n");
+    s[0].cameras.at(left)->enable(true);
+    CHECK(CameraView::current->replayed && CameraView::current->replayed->seconds == 2);
+    CameraView::endReplay();
     // a saved view stays from one frame to the next
     fs::copy_file(project / "front.json", project / "right.json");
     s = build(frames);
@@ -201,6 +206,41 @@ slides:
     CHECK(refused("      - viewport: left\n        follow: tip\n", {"left", "- camera: left", "in: left"}));
     CHECK(refused("      - mesh: tri.obj\n        in: left\n      - camera: left\n        in: left\n        follow: tri\n", {"tri", "{object: tri, vertex: 0}"}));
     CHECK(refused("      - camera: front\n        follow: nothing\n", {"nothing", "no snippet variable"}));
+}
+
+// A camera turned by hand stays when the deck is built again, in the full scene and in a viewport.
+static void testReload() {
+    const auto left = Viewport::Add("left");
+    auto side = [] { return CameraView::Add(vec(3, 0, 0), vec(0, 0, 0), vec(0, 0, 1)); };
+    auto turn = [] { polyscope::view::viewMat = glm::rotate(polyscope::view::viewMat, 0.3f, glm::vec3(0, 0, 1)); };
+    auto slide = [&](const CameraViewPtr& c) {
+        Slide s;
+        s.camera = c;
+        s.cameras[left] = c;
+        return s;
+    };
+    auto view = [](const ViewportPtr& v) {
+        Viewport::Scope in(*v);
+        return polyscope::view::viewMat;
+    };
+    slide(side()).setCam(false);
+    std::map<ViewportPtr, glm::mat4> placed, turned;
+    for (const auto& v : {Viewport::Main(), left}) {
+        placed[v] = view(v);
+        Viewport::Scope in(*v);
+        turn();
+        turned[v] = polyscope::view::viewMat;
+    }
+    slide(side()).setCam(true, true);
+    for (const auto& [v, m] : turned)
+        CHECK(view(v) == m);
+    // another view, or a jump to the slide, moves it
+    slide(CameraView::Add(vec(0, 3, 0), vec(0, 0, 0), vec(0, 0, 1))).setCam(true, true);
+    for (const auto& [v, m] : turned)
+        CHECK(view(v) != m);
+    slide(side()).setCam(false);
+    for (const auto& [v, m] : placed)
+        CHECK(view(v) == m);
 }
 
 static void testLabels() {
@@ -288,6 +328,7 @@ int main() {
     Options::ProjectViewsPath = Options::ProjectDataPath = project.string() + "/";
 
     testDeck();
+    testReload();
     testLabels();
 
     const auto left = Viewport::Add("left"), right = Viewport::Add("right"), inset = Viewport::Add("inset"), scene = Viewport::Main();
@@ -341,6 +382,11 @@ int main() {
     show << newFrame << camera << red << inset->at(L, half) << In(inset, red)
          << mark->at([] { return WorldToScreen(vec(0.1, -8, 8)); })
          << other_mark->at([&] { return inset->toSlide(vec(20, 0.5, 1)).value_or(vec2(0.5, 0.5)); });
+    // 18, an object hidden by hand in the full scene stays hidden
+    show << newFrame << camera << blue << red << inset->at(L, half) << In(inset, ball) << mark->at([&] {
+        red->pc->setViewportVisibility(0, false);
+        return vec2(0.9, 0.9);
+    });
     show.run();
 
     const Render apart(0), together(1), full(2), corner(3), detail(4), lit(5), lit_corner(6), followed(7), followed_aside(8);
@@ -411,6 +457,7 @@ int main() {
             green += c.g > 1.5f * c.r && c.g > 1.5f * c.b;
         }
     CHECK(green == 0);
+    CHECK(isWhite(Render(18).at(0.5, 0.5)));
     CHECK(isBlue(followed.at(0.5, 0.5)));
     CHECK(isBlue(followed_aside.at(0.75, 0.5)));
 

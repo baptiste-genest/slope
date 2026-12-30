@@ -86,22 +86,24 @@ std::string slope::Slide::getTitle() const {
     return title_primitive->content;
 }
 
+// Moves the camera of the full scene.
+static void moveScene(const slope::CameraViewPtr& view, bool fly, bool keep_turned) {
+    if (slope::Viewport::used())
+        slope::Viewport::Main()->setCamera(view, fly, keep_turned);
+    else
+        slope::CameraView::Show(view, fly, keep_turned);
+}
+
 void slope::Slide::setCam(bool fly, bool keep_turned) const {
-    if (camera && Viewport::used())
-        Viewport::Main()->setCamera(camera, fly);
-    else if (camera)
-        camera->enable(fly);
+    if (camera)
+        moveScene(camera, fly, keep_turned);
     for (const auto& [v, view] : cameras)
         v->setCamera(view, fly, keep_turned);
 }
 
 void slope::Slide::setCamAfter(const Slide& previous) const {
-    if (camera && !sameCamera(previous)) {
-        if (Viewport::used())
-            Viewport::Main()->setCamera(camera, true);
-        else
-            camera->enable();
-    }
+    if (camera && !sameCamera(previous))
+        moveScene(camera, true, false);
     for (const auto& [v, view] : cameras) {
         const auto before = previous.cameras.find(v);
         if (before == previous.cameras.end()) {

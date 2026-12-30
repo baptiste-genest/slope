@@ -10,6 +10,12 @@ namespace slope {
 class PolyscopePrimitive;
 using PolyscopePrimitivePtr = std::shared_ptr<PolyscopePrimitive>;
 
+// Viewports that show a structure, as last sent to polyscope, with one bit per viewport.
+struct SentVisibility {
+    uint64_t shown = 0;
+    int count = 0;
+};
+
 // Base of the primitives that wrap a polyscope structure.
 class PolyscopePrimitive : public Primitive {
 public:
@@ -105,6 +111,7 @@ private:
     glm::vec3 default_color = glm::vec3(1);
     bool colored = false;
     std::optional<glm::vec3> applied;
+    SentVisibility visibility;
 
     // Sends the current color to polyscope.
     void syncColor();

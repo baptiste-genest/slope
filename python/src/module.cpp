@@ -1049,7 +1049,14 @@ NB_MODULE(_slope, m) {
     m.def("WorldToScreen", [](const V3& x) { return toArray1(WorldToScreen(toVec(x))); }, "x"_a);
     // seen by a viewport, and None when it is not on the slide
     m.def("WorldToScreen", [](const V3& x, const std::string& viewport) -> nb::object {
-        const auto p = Viewport::Add(viewport)->toSlide(toVec(x));
+        const auto v = Viewport::Find(viewport);
+        static std::set<std::string> unknown;
+        // before the first frame, the deck may not have created the viewport yet
+        if (!v && viewport != "main" && Snippet::ready() && unknown.insert(viewport).second)
+            spdlog::error("slope.WorldToScreen returns None because no viewport is called \"{}\"", viewport);
+        if (!v)
+            return viewport == "main" ? nb::cast(toArray1(WorldToScreen(toVec(x)))) : nb::none();
+        const auto p = v->toSlide(toVec(x));
         return p ? nb::cast(toArray1(*p)) : nb::none();
     }, "x"_a, "viewport"_a);
     m.def("ScreenToWorld", [](const V2& x) { return toArray1(ScreenToWorld(vec2(x[0], x[1]))); }, "x"_a);

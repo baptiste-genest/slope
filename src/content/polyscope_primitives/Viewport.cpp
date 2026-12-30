@@ -21,13 +21,6 @@ void setRectangle(polyscope::view::ViewParameters& p, const std::array<float, 4>
     p.viewportRelativeHeight = r[3];
 }
 
-bool sameView(const glm::mat4& a, const glm::mat4& b) {
-    for (int c = 0; c < 4; c++)
-        if (glm::length(a[c] - b[c]) > 1e-4f)
-            return false;
-    return true;
-}
-
 } // namespace
 
 std::vector<ViewportPtr>& Viewport::all() {
@@ -35,8 +28,8 @@ std::vector<ViewportPtr>& Viewport::all() {
     return viewports;
 }
 
-std::vector<std::pair<polyscope::Structure*, std::vector<ViewportPtr>>>& Viewport::objects() {
-    static std::vector<std::pair<polyscope::Structure*, std::vector<ViewportPtr>>> list;
+std::vector<Viewport::Shown>& Viewport::objects() {
+    static std::vector<Shown> list;
     return list;
 }
 
@@ -55,13 +48,19 @@ ViewportPtr Viewport::Add(const std::string& name) {
         throw std::runtime_error("a viewport needs a name");
     if (all().empty() && name != "main")
         Main();
-    for (const auto& v : all())
-        if (v->name == name)
-            return v;
+    if (auto known = Find(name))
+        return known;
     return all().emplace_back(NewPrimitive<Viewport>(name));
 }
 
 ViewportPtr Viewport::Main() { return Add("main"); }
+
+ViewportPtr Viewport::Find(const std::string& name) {
+    for (const auto& v : all())
+        if (v->name == name)
+            return v;
+    return nullptr;
+}
 
 ScreenPrimitiveInSlide Viewport::place() {
     return isMain() ? at(vec2(0.5, 0.5), vec2(1, 1)) : at(name);
@@ -130,7 +129,7 @@ void Viewport::show(const StateInSlide& sis) {
 
 Viewport::Scope::Scope(Viewport& v) : previous(-1), previous_state(CameraView::current) {
     v.takeSlot();
-    CameraView::current = v.isMain() ? &CameraView::main_state : &v.camera_state;
+    CameraView::current = &v.state();
     const int active = polyscope::view::getActiveViewportIndex();
     if (active == v.slot)
         return;
@@ -243,7 +242,7 @@ void Viewport::Arrange() {
     for (auto* v : on)
         if (v->must_frame) {
             Scope in(*v);
-            v->camera->enable(false);
+            v->getCamera()->enable(v->may_fly);
             CameraView::followPoint();
             v->must_frame = false;
         }
@@ -251,16 +250,16 @@ void Viewport::Arrange() {
     shareCameras();
 }
 
-void Viewport::Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in) {
+void Viewport::Show(polyscope::Structure* s, const std::vector<ViewportPtr>& in, SentVisibility& sent) {
     if (used())
-        objects().emplace_back(s, in);
+        objects().push_back({s, in, &sent});
 }
 
 ViewportPtr Viewport::Showing(polyscope::Structure* s) {
     std::vector<ViewportPtr> in;
-    const auto drawn = std::find_if(objects().begin(), objects().end(), [s](const auto& o) { return o.first == s; });
+    const auto drawn = std::find_if(objects().begin(), objects().end(), [s](const auto& o) { return o.structure == s; });
     if (drawn != objects().end())
-        in = drawn->second;
+        in = drawn->in;
     else if (used())
         // not drawn yet in this frame, so this reads the last one
         for (const auto& v : all())
@@ -289,12 +288,23 @@ std::optional<vec2> Viewport::toSlide(const vec& p) {
 
 void Viewport::showObjects() {
     const int count = polyscope::view::getNumViewports();
-    for (auto& [s, in] : objects())
+    for (auto& [s, in, sent] : objects()) {
+        uint64_t shown = 0;
+        if (in.empty())
+            shown = 1;
+        for (const auto& v : in)
+            if (v->slot >= 0)
+                shown |= uint64_t(1) << v->slot;
         for (int i = 0; i < count; i++) {
-            const bool there = in.empty() ? i == 0 : std::any_of(in.begin(), in.end(), [i](const ViewportPtr& v) { return v->slot == i; });
-            if (s->getViewportVisibility(i) != there)
-                s->setViewportVisibility(i, there);
+            const uint64_t bit = uint64_t(1) << i;
+            if (i >= sent->count || (shown & bit) != (sent->shown & bit))
+                s->setViewportVisibility(i, shown & bit);
         }
+        // the bits after count do not change
+        const uint64_t now = count < 64 ? (uint64_t(1) << count) - 1 : ~uint64_t(0);
+        sent->shown = (sent->shown & ~now) | (shown & now);
+        sent->count = std::max(sent->count, count);
+    }
 }
 
 ViewportPtr Viewport::Under(const ImVec2& pixel) {
@@ -318,19 +328,19 @@ Viewport* Viewport::Drawn() {
 void Viewport::setCamera(const CameraViewPtr& view, bool fly, bool keep_turned) {
     if (!view)
         return;
-    const bool stays = keep_turned && slot >= 0 && camera && view->sameAs(*camera) && turned();
-    camera = view;
-    if (stays)
-        return;
+    // a viewport that was not on screen has no camera to keep
+    keep_turned = keep_turned && slot >= 0;
     Scope in(*this);
-    must_frame = view->isFraming();
-    if (!must_frame)
-        view->enable(fly);
+    must_frame = view->isFraming() && !(keep_turned && view->isTurned());
+    if (!view->isFraming())
+        return CameraView::Show(view, fly, keep_turned);
+    may_fly = fly;
+    state().view = view;
 }
 
 bool Viewport::joinCamera(const CameraViewPtr& view) {
     for (const auto& v : all()) {
-        if (v.get() == this || v->camera != view || !v->shown)
+        if (v.get() == this || v->getCamera() != view || !v->shown)
             continue;
         takeSlot();
         const auto from = polyscope::view::getViewportParameters(v->slot);
@@ -339,25 +349,19 @@ bool Viewport::joinCamera(const CameraViewPtr& view) {
         polyscope::view::fov = from.fov;
         polyscope::view::viewCenter = from.viewCenter;
         polyscope::view::upDir = from.upDir;
-        const auto& state = v->isMain() ? CameraView::main_state : v->camera_state;
-        camera_state.landing = state.landing;
-        camera_state.point = state.point;
-        camera = view;
+        camera_state.landing = v->state().landing;
+        camera_state.point = v->state().point;
+        camera_state.view = view;
         must_frame = false;
         return true;
     }
     return false;
 }
 
-bool Viewport::turned() {
-    Scope in(*this);
-    return !polyscope::view::midflight && !sameView(polyscope::view::viewMat, CameraView::current->landing);
-}
-
 std::string Viewport::Using(const std::string& file, const ViewportPtr& except) {
     std::string names;
     for (const auto& v : all())
-        if (v != (except ? except : Main()) && v->shown && v->camera && v->camera->getFile() == file)
+        if (v != (except ? except : Main()) && v->shown && v->getCamera() && v->getCamera()->getFile() == file)
             names += (names.empty() ? "" : ", ") + v->name;
     return names;
 }
@@ -366,8 +370,8 @@ std::string Viewport::Using(const std::string& file, const ViewportPtr& except) 
 void Viewport::shareCameras() {
     std::map<CameraView*, std::vector<Viewport*>> users;
     for (auto& v : all())
-        if (v->camera && (v->shown || v->isMain()))
-            users[v->camera.get()].push_back(v.get());
+        if (v->getCamera() && (v->shown || v->isMain()))
+            users[v->getCamera().get()].push_back(v.get());
     for (auto& [view, group] : users) {
         if (group.size() < 2)
             continue;
@@ -416,7 +420,7 @@ void Viewport::followPoints() {
     if (!used())
         return CameraView::followPoint();
     for (auto& v : all())
-        if (v->slot >= 0 && (v->isMain() ? CameraView::main_state : v->camera_state).point) {
+        if (v->slot >= 0 && v->state().point) {
             Scope in(*v);
             // shared_view moves too, so this does not count as a turn with the mouse
             CameraView::followPoint(&v->shared_view);

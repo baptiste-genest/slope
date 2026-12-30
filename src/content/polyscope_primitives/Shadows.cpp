@@ -3,14 +3,13 @@
 #include "content/polyscope_primitives/CameraView.h"
 #include "content/polyscope_primitives/SceneBuffers.h"
 #include "content/polyscope_primitives/ShadowFit.h"
+#include "content/polyscope_primitives/StructureBox.h"
 #include "content/polyscope_primitives/Viewport.h"
 #include "content/screen_primitives/layout/Canvas.h"
 #include "math/easing.h"
 
 #include "polyscope/context.h"
-#include "polyscope/curve_network.h"
 #include "polyscope/internal.h"
-#include "polyscope/point_cloud.h"
 #include "polyscope/polyscope.h"
 #include "polyscope/render/opengl/gl_engine.h"
 #include "polyscope/render/opengl/shaders/texture_draw_shaders.h"
@@ -386,32 +385,11 @@ float castOpacityOf(ps::Structure* s) {
     return it == castOpacity().end() ? 1.f : it->second;
 }
 
-// Current bounding box of a structure. The one of polyscope is only computed at registration.
 shadow_fit::Caster casterOf(ps::Structure* s) {
     glm::vec3 lo(INFINITY), hi(-INFINITY);
-    auto add = [&](gfx::ManagedBuffer<glm::vec3>& buffer, float r) {
-        buffer.ensureHostBufferPopulated();
-        const glm::vec3* points = buffer.begin();
-        const size_t count = buffer.end() - points;
-        const glm::mat4 T = s->getTransform();
-        const size_t stride = 1 + count / 20000;
-        for (size_t i = 0; i < count; i += stride) {
-            const glm::vec3 p(T * glm::vec4(points[i], 1));
-            lo = glm::min(lo, p - r);
-            hi = glm::max(hi, p + r);
-        }
-    };
-    auto* mesh = dynamic_cast<ps::SurfaceMesh*>(s);
-    if (mesh)
-        add(mesh->vertexPositions, 0);
-    else if (auto* p = dynamic_cast<ps::PointCloud*>(s))
-        add(p->points, float(p->getPointRadius()));
-    else if (auto* c = dynamic_cast<ps::CurveNetwork*>(s))
-        add(c->nodePositions, c->getRadius());
-    else
-        std::tie(lo, hi) = s->boundingBox();
+    growBox(s, s->getTransform(), lo, hi, 20000);
     // 1 above an opacity of 0.25, because a transparent object is also on the floor
-    return {lo, hi, std::clamp(4 * s->getTransparency(), 0.f, 1.f), mesh != nullptr};
+    return {lo, hi, std::clamp(4 * s->getTransparency(), 0.f, 1.f), dynamic_cast<ps::SurfaceMesh*>(s) != nullptr};
 }
 
 // Part of the window that the active viewport covers, as x, y, width and height between 0 and 1.
