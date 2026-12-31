@@ -1,27 +1,28 @@
 #include "slides/output/Outputs.h"
 #include "slides/core/Slideshow.h"
-#include "content/config/ExternalTools.h"
-#include "content/config/io.h"
-#include <cstdio>
+#include "slides/output/VideoEncoder.h"
+#include "polyscope/polyscope.h"
+#include <cstdlib>
 
 // Each slide change is replayed as in transitions(), then the settled slide is held for
-// RecordDwell seconds with the clocks still advancing. Frames are numbered globally so
-// ffmpeg reads one sequence.
+// RecordDwell seconds with the clocks still advancing.
 void slope::output::video(Slideshow& show) {
     const int fps = std::max(1, Options::RecordFPS);
     const TimeTypeSec step = 1.0 / fps;
     const int dwell_frames = std::max(0, (int)(Options::RecordDwell * fps + 0.5));
 
-    const std::filesystem::path dir =
-        std::filesystem::temp_directory_path() / ("slope_record_" + Options::ProjectName);
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-
+    const std::string out = Options::ProjectPath + Options::ProjectName + ".mp4";
+    VideoEncoder encoder(out, fps);
     size_t frame = 0;
     auto shot = [&]() {
-        char name[32];
-        std::snprintf(name, sizeof(name), "frame_%06zu.png", frame++);
-        capture(dir / name);
+        const auto pixels = captureToBuffer();
+        if (encoder.add(pixels, polyscope::view::bufferWidth, polyscope::view::bufferHeight)) {
+            frame++;
+            return;
+        }
+        spdlog::error("the recording stopped at frame {}, {} was not written", frame, out);
+        encoder.finish(); // removes the unfinished video
+        std::exit(1);
     };
 
     TimeTypeSec start = 0;
@@ -44,11 +45,9 @@ void slope::output::video(Slideshow& show) {
     }
     show.endOffline();
 
-    const std::string out = Options::ProjectPath + Options::ProjectName + ".mp4";
-    const std::string cmd = quote(toolPath(Tool::FFmpeg)) + " -y -loglevel error -framerate " + std::to_string(fps) + " -i " + quote((dir / "frame_%06d.png").string()) + " -c:v libx264 -pix_fmt yuv420p -movflags +faststart" + " -vf \"scale=trunc(iw/2)*2:trunc(ih/2)*2\" " + quote(out);
-    spdlog::info("encoding {} frames to {}", frame, out);
-    if (runCommand(cmd) != 0)
-        spdlog::error("video encoding failed, ffmpeg returned non-zero");
-    else
-        spdlog::info("video saved to {}", out);
+    if (!encoder.finish()) {
+        spdlog::error("video encoding failed, {} was not written", out);
+        std::exit(1);
+    }
+    spdlog::info("{} frames saved to {}", frame, out);
 }

@@ -38,6 +38,12 @@ add_test(NAME export_pipeline COMMAND test_export)
 # reported by the test when no OpenGL context can be created, see test_export.cpp
 set_tests_properties(export_pipeline PROPERTIES SKIP_RETURN_CODE 125)
 
+add_executable(test_video_encoder test_video_encoder.cpp)
+target_link_libraries(test_video_encoder PRIVATE slope)
+add_test(NAME video_encoder COMMAND test_video_encoder)
+add_test(NAME video_encoder_failure COMMAND test_video_encoder failure)
+set_tests_properties(video_encoder video_encoder_failure PROPERTIES SKIP_RETURN_CODE 125)
+
 add_executable(test_exit_without_window test_exit_without_window.cpp)
 target_link_libraries(test_exit_without_window PRIVATE slope)
 add_test(NAME exit_without_window COMMAND test_exit_without_window)
