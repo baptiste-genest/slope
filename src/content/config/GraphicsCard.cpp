@@ -4,6 +4,14 @@
 #include <cstdlib>
 #include <filesystem>
 
+#ifdef _WIN32
+// the NVIDIA and AMD drivers read these two in the program, and then use the fast card
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 #ifdef __linux__
 namespace {
 constexpr const char* kOffload = "__NV_PRIME_RENDER_OFFLOAD";

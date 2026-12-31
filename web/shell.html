@@ -34,6 +34,9 @@ const PARTS = @PARTS@;
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), cover = $('cover'), bar = $('bar');
 let missing = '', playing = false, ready = false;
+// a laptop with two GPUs draws a page on the slow one unless asked otherwise
+const context = canvas.getContext.bind(canvas);
+canvas.getContext = (type, options) => context(type, { ...options, powerPreference: 'high-performance' });
 const say = text => { $('status').textContent = text; };
 const fail = why => {
   cover.style.display = '';

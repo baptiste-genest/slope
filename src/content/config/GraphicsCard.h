@@ -6,7 +6,8 @@
 namespace slope {
 
 // A laptop with two GPUs runs on the slow one unless asked otherwise.
-// While this lives, a window opens on the NVIDIA, unless the user chose a card through the environment. Linux only.
+// While this lives, a window opens on the NVIDIA, unless the user chose a card through the environment.
+// Linux only. On Windows the program exports two variables for the drivers, and web/shell.html asks the browser.
 class PreferNvidia {
 public:
     PreferNvidia();

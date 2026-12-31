@@ -272,6 +272,8 @@ const name = path.basename(program, '.exe');
   let page = await Page.open(url);
   try {
     check(await page.start(), 'the page starts');
+    check(await page.eval(`document.getElementById('canvas').getContext('webgl2').getContextAttributes().powerPreference`) === 'high-performance',
+          'the page asks for the fast graphics card');
     for (let i = 0; i < stills.length; i++) {
       const w = await page.matches(stills[i], i === CLIPS ? Object.values(MOVING) : [], `${work}/shots/${i}.png`);
       check(w.diff <= MAX_TILE, `slide ${i} looks like the native one, worst tile ${w.diff.toFixed(0)} at ${w.where}`);
