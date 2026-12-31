@@ -150,13 +150,15 @@ int slope::parseCLI(int argc, char** argv) {
     }
 
     if (clear_cache) {
-        spdlog::info("clearing cache");
-        // std::filesystem, Windows has no "rm -rf"
+        spdlog::info("clearing the latex cache");
+        // only the compiled latex, the folder also holds editor settings and saved results
         std::error_code ec;
-        for (const char* dir : {"cache", "formulas"}) {
-            std::filesystem::remove_all(Options::ProjectDataPath + dir, ec);
-            std::filesystem::create_directories(Options::ProjectDataPath + dir, ec);
-        }
+        std::vector<path> compiled;
+        for (const auto& f : std::filesystem::directory_iterator(Options::CachePath, ec))
+            if (const auto ext = f.path().extension(); ext == ".png" || ext == ".bl" || ext == ".lines")
+                compiled.push_back(f.path());
+        for (const auto& f : compiled)
+            std::filesystem::remove(f, ec);
     }
 
     auto pos = resolution.find('x');

@@ -52,6 +52,22 @@ int main()
     CHECK(isWritableDir(slope::Options::CachePath));
     CHECK(isWritableDir(slope::Options::ProjectViewsPath));
 
+    // --clear_cache removes the compiled latex and nothing else
+    const fs::path cache = slope::Options::CachePath;
+    const std::vector<fs::path> compiled = {cache / "a.png", cache / "a.png.bl", cache / "a.lines"};
+    const std::vector<fs::path> kept = {cache / "editor_palette", cache / "shots" / "slide_0.png",
+                                        project / "cache" / "mine.txt", project / "formulas" / "mine.txt"};
+    for (const auto* files : {&compiled, &kept})
+        for (const auto& f : *files) {
+            fs::create_directories(f.parent_path());
+            std::ofstream(f) << "x";
+        }
+    std::string clear = "--clear_cache";
+    argv.push_back(clear.data());
+    CHECK(slope::parseCLI((int)argv.size(), argv.data()) == 0);
+    for (const auto& f : compiled) CHECK(!fs::exists(f));
+    for (const auto& f : kept) CHECK(fs::exists(f));
+
     fs::remove_all(project, ec);
 
     if (failures) {
