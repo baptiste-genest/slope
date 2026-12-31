@@ -244,6 +244,8 @@ void slope::Slideshow::renderSlide(TimeTypeSec t, Slide& CS, TimeObject& T) {
                     ub->intro(T(t / transitionTime - 1.), CS[ub]);
             }
         } else {
+            // needed when no frame was drawn during the second half of the change
+            handleTransition();
             for (auto& s : CS.getDepthSorted())
                 s.first->play(T, CS[s.first]);
             state.settle();
@@ -714,7 +716,7 @@ void slope::Slideshow::at(TimeTypeSec dt, TimeTypeSec step, bool clocks_run) {
     offline.dt = dt;
     offline.step = step;
     offline.clocks_run = clocks_run;
-    // renderSlide swaps the slides only while the change runs, so a time past it does it here
+    // swaps the slides before drawOffline replays the camera flights
     if (dt >= changeDuration(state.current))
         handleTransition();
 }
