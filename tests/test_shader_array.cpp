@@ -2,10 +2,12 @@
 // Needs an OpenGL context, and skips when it cannot get one.
 #include "slope.h"
 #include "content/screen_primitives/gpu/Shader.h"
+#include "content/config/GraphicsCard.h"
 #include "GLFW/glfw3.h"
 #include "imgui.h"
 
 #include <iostream>
+#include <optional>
 #include <vector>
 
 using namespace slope;
@@ -37,23 +39,33 @@ void main() {
 }
 )";
 
-int main()
+// "gl33" opens the window as slope does, with a 3.3 context on the NVIDIA card if there is one
+int main(int argc, char** argv)
 {
+    const bool gl33 = argc > 1 && std::string(argv[1]) == "gl33";
+    std::optional<PreferNvidia> nvidia;
+    if (gl33)
+        nvidia.emplace();
     if (!glfwInit()) {
         std::cout << "no GLFW, skipping" << std::endl;
         return kSkip;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, gl33 ? 3 : 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     GLFWwindow* win = glfwCreateWindow(8, 8, "slope_shader_array_test", nullptr, nullptr);
     if (!win) {
-        std::cout << "no OpenGL 4.3 context, skipping" << std::endl;
+        std::cout << "no OpenGL context, skipping" << std::endl;
         glfwTerminate();
         return kSkip;
     }
     glfwMakeContextCurrent(win);
+    if (gl33 && !glfwExtensionSupported("GL_ARB_shader_storage_buffer_object")) {
+        std::cout << "no storage buffers in this context, skipping" << std::endl;
+        glfwTerminate();
+        return kSkip;
+    }
     polyscope::view::createInitialViewport(); // done by polyscope::init, which this test does not call
 
     // the shader reads its on screen rectangle while rendering, so it wants a

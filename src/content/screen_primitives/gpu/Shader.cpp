@@ -109,6 +109,8 @@ constexpr SLGLenum SL_BLEND = 0x0BE2;
 constexpr SLGLenum SL_SCISSOR_TEST = 0x0C11;
 constexpr SLGLenum SL_SHADER_STORAGE_BUFFER = 0x90D2;
 constexpr SLGLenum SL_SHADER_STORAGE_BARRIER_BIT = 0x00002000;
+constexpr SLGLenum SL_EXTENSIONS = 0x1F03;
+constexpr SLGLenum SL_NUM_EXTENSIONS = 0x821D;
 constexpr SLGLenum SL_DYNAMIC_DRAW = 0x88E8;
 constexpr SLGLenum SL_MAJOR_VERSION = 0x821B;
 constexpr SLGLenum SL_MINOR_VERSION = 0x821C;
@@ -187,9 +189,11 @@ struct GL {
     void (*DeleteBuffers)(SLGLsizei, const SLGLuint*) = nullptr;
     void (*ClearBufferData)(SLGLenum, SLGLint, SLGLenum, SLGLenum, const void*) = nullptr;
     void (*MemoryBarrier)(SLGLenum) = nullptr;
+    const unsigned char* (*GetStringi)(SLGLenum, SLGLuint) = nullptr;
 
     bool ok = false;          // every *required* entry point resolved
     int major = 0, minor = 0; // context version, for the #version we emit
+    bool storage_ext = false; // storage buffers as an extension, on a context older than 4.3
     int max_units = 16;       // fragment texture units (GL 3.3 guarantees 16)
 };
 
@@ -284,6 +288,7 @@ GL& gl() {
     // 4.3 like the SSBOs it serves, absent on an older context
     LO(ClearBufferData, "glClearBufferData");
     LO(MemoryBarrier, "glMemoryBarrier"); // GL 4.2, absent on 3.3 and 4.1
+    LO(GetStringi, "glGetStringi");
 #undef LO
 #undef L
     g.ok = ok;
@@ -294,17 +299,40 @@ GL& gl() {
         g.GetIntegerv(SL_MAX_TEXTURE_IMAGE_UNITS, &units);
         if (units > 0)
             g.max_units = int(units);
+        SLGLint extensions = 0;
+        if (g.GetStringi)
+            g.GetIntegerv(SL_NUM_EXTENSIONS, &extensions);
+        for (SLGLint i = 0; i < extensions; i++) {
+            const auto* name = reinterpret_cast<const char*>(g.GetStringi(SL_EXTENSIONS, SLGLuint(i)));
+            if (name && std::string(name) == "GL_ARB_shader_storage_buffer_object")
+                g.storage_ext = true;
+        }
     }
     return g;
 }
 
-// GLSL version the prelude declares. polyscope asks GLFW for 3.3 core;
-// drivers hand back newer (SSBOs available), but macOS caps at 4.1 where
-// "#version 430" fails to compile, so ask the context rather than assume.
-const char* versionLine() {
+bool has430() {
     auto& g = gl();
-    const bool has430 = (g.major > 4) || (g.major == 4 && g.minor >= 3);
-    return has430 ? "#version 430 core\n" : "#version 330 core\n";
+    return g.major > 4 || (g.major == 4 && g.minor >= 3);
+}
+
+// GLSL version the prelude declares. polyscope asks for a 3.3 core context.
+// NVIDIA gives exactly 3.3, Mesa a newer one, and macOS stops at 4.1.
+// Storage buffers are in 430, and in an extension that most 3.3 contexts have.
+// The two other extensions give binding = N and the 4.0 conversions from int to uint.
+const char* versionLine() {
+    if (has430())
+        return "#version 430 core\n";
+    if (gl().storage_ext)
+        return "#version 330 core\n"
+               "#extension GL_ARB_shader_storage_buffer_object : enable\n"
+               "#ifdef GL_ARB_shading_language_420pack\n"
+               "#extension GL_ARB_shading_language_420pack : enable\n"
+               "#endif\n"
+               "#ifdef GL_ARB_gpu_shader5\n"
+               "#extension GL_ARB_gpu_shader5 : enable\n"
+               "#endif\n";
+    return "#version 330 core\n";
 }
 
 // a fullscreen triangle, no vertex buffer needed (versionLine() prepended at
@@ -1722,21 +1750,22 @@ void Shader::recompile() {
     const bool complete = hasVersionDirective(fragment_src);
     // keyframe defines come after the prelude (they may reference nothing) and
     // before the #line reset, so user line numbers in compile errors stay right
-    const std::string frag = complete
+    const std::string body = complete
                                  ? X.source
-                                 : (versionLine() + std::string(kFragPreludeBody) + keyframeDefines() + kLineReset + X.source);
+                                 : (std::string(kFragPreludeBody) + keyframeDefines() + kLineReset + X.source);
+    const std::string frag = complete ? body : versionLine() + body;
 
 #ifndef __EMSCRIPTEN__
     if (!Options::WebExport.empty())
-        checkForWeb(frag, self, source_units);
+        checkForWeb(body, self, source_units); // without the desktop extensions
 #endif
 
-    // an SSBO shader on a context that cannot offer 430 would fail to compile
+    // an SSBO shader fails to compile on a context without storage buffers
     // name the real cause before the confusing "unexpected buffer" error
-    if (!complete && std::string(versionLine()).find("430") == std::string::npos &&
+    if (!complete && !has430() && !g.storage_ext &&
         fragment_src.find("std430") != std::string::npos)
         spdlog::error("[shader] this shader uses SSBOs (std430) but the GL context "
-                      "is only {}.{} : shader storage buffers need 4.3",
+                      "is only {}.{} : shader storage buffers need 4.3, or the extension GL_ARB_shader_storage_buffer_object",
                       g.major, g.minor);
 
     SLGLuint vs = compileStage(SL_VERTEX_SHADER,
